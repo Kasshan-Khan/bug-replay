@@ -1,0 +1,165 @@
+<!doctype html>
+<meta charset="utf-8" />
+<title>Recorder benchmark</title>
+<style>
+  td { padding: 4px 8px; border-bottom: 1px solid #ddd; }
+  .changed { background: #ffd; }
+</style>
+<form></form>
+<table><tbody></tbody></table>
+
+<script>
+  // The recorder puts work off with these two. Holding it back lets the benchmark run and time it on its own.
+  const deferred = new Map();
+  let nextId = 1;
+  const hold = (callback) => (deferred.set(nextId, callback), nextId++);
+  window.setTimeout = hold;
+  window.requestIdleCallback = hold;
+  window.clearTimeout = (id) => deferred.delete(id);
+</script>
+<script src="/bug-replay.js"></script>
+<script>
+  const body = document.querySelector("tbody");
+  const form = document.querySelector("form");
+  const layout = () => document.body.offsetHeight;
+
+  function time(work) {
+    const start = performance.now();
+    work();
+    return performance.now() - start;
+  }
+
+  function runDeferred() {
+    return time(() => {
+      for (const [id, callback] of [...deferred]) {
+        deferred.delete(id);
+        callback();
+      }
+    });
+  }
+
+  // The same numbers on every run, so that both pages do exactly the same work.
+  function shuffled(list) {
+    let seed = 42;
+    const random = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+    return list
+      .map((item) => [random(), item])
+      .sort((a, b) => a[0] - b[0])
+      .map(([, item]) => item);
+  }
+
+  function makeRow(number) {
+    const row = document.createElement("tr");
+    row.innerHTML =
+      `<td>${number}</td><td><a href="/products/${number}">Product ${number}</a></td>` +
+      `<td class="price">${(number * 7) % 1000}.00</td><td><button type="button">Remove</button></td>`;
+    return row;
+  }
+
+  const makeRows = (count) => Array.from({ length: count }, (_, i) => makeRow(i + 1));
+  const firstRows = () => [...body.rows].slice(0, 1000);
+
+  let counter = 0;
+  const operations = {
+    "Change one text": {
+      run: () => (body.rows[10].querySelector(".price").firstChild.data = `${++counter}.00`),
+    },
+    "Type one letter": {
+      run() {
+        const field = form.querySelector("input");
+        field.value = "a".repeat((++counter % 20) + 1);
+        field.dispatchEvent(new InputEvent("input", { bubbles: true }));
+      },
+    },
+    "Update every 10th row": {
+      run() {
+        counter++;
+        for (let i = 0; i < body.rows.length; i += 10) {
+          body.rows[i].className = counter % 2 ? "changed" : "";
+          body.rows[i].querySelector(".price").textContent = `${counter}.00`;
+        }
+      },
+    },
+    "Add 1,000 rows": {
+      prepare() {
+        this.rows?.forEach((row) => row.remove());
+        this.rows = makeRows(1000);
+      },
+      run() {
+        this.rows.forEach((row) => body.append(row));
+      },
+      finish() {
+        this.rows.forEach((row) => row.remove());
+        this.rows = undefined;
+      },
+    },
+    "Sort 1,000 rows": {
+      prepare() {
+        this.order = shuffled(firstRows());
+      },
+      run() {
+        body.prepend(...this.order);
+      },
+    },
+    "Move 1,000 rows one by one": {
+      prepare() {
+        this.moves = shuffled(firstRows());
+        this.targets = shuffled(this.moves);
+      },
+      run() {
+        this.moves.forEach((row, i) => row !== this.targets[i] && body.insertBefore(row, this.targets[i]));
+      },
+    },
+  };
+
+  let recorder;
+  window.bench = {
+    operations: Object.keys(operations),
+
+    build({ rows, fields, dropdowns }) {
+      body.replaceChildren(...makeRows(rows));
+      const options = Array.from({ length: 200 }, (_, i) => `<option>Country ${i}</option>`).join("");
+      form.innerHTML =
+        Array.from({ length: fields }, (_, i) => `<input name="field-${i}" value="Some text ${i}">`).join("") +
+        Array.from({ length: dropdowns }, (_, i) => `<select name="country-${i}">${options}</select>`).join("");
+      layout();
+      return document.querySelectorAll("*").length;
+    },
+
+    start(options) {
+      recorder?.stop();
+      deferred.clear();
+      return time(() => (recorder = BugReplay.startRecorder({ onReport() {}, ...options })));
+    },
+
+    /** After start({ checkpointMs: 0 }), any event makes the recorder take its next snapshot. */
+    snapshot() {
+      window.dispatchEvent(new Event("resize"));
+      return runDeferred();
+    },
+
+    /** `now` is what the user waits for, `later` is the work the recorder put off. */
+    async measure(name) {
+      const operation = operations[name];
+      operation.prepare?.();
+      layout();
+      await null;
+      runDeferred();
+
+      const start = performance.now();
+      operation.run();
+      await null; // The recorder's MutationObserver runs before this continues.
+      layout();
+      const now = performance.now() - start;
+      return { now, later: runDeferred() };
+    },
+
+    async finish(name) {
+      operations[name].finish?.();
+      await null;
+      runDeferred();
+    },
+
+    report: () => JSON.stringify(recorder.capture()),
+  };
+</script>

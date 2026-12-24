@@ -19,7 +19,8 @@
     "start": "node --env-file-if-exists=.env server/main.ts",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
-    "test:e2e": "playwright test"
+    "test:e2e": "playwright test",
+    "bench": "npm run build:recorder && node scripts/bench.ts"
   },
   "devDependencies": {
     "@playwright/test": "^1.66.0",
