@@ -224,7 +224,10 @@ export function startRecorder(options: RecorderOptions): Recorder {
     scheduleSync();
   });
   listen(document, "scroll", (event) => {
-    if (event.target instanceof Element) scrolled.add(event.target);
+    if (event.target instanceof Element) {
+      scrolled.add(event.target);
+      dom.mirror.scrolled.add(event.target);
+    }
     scheduleSync();
   });
   listen(window, "resize", () => push({ type: "resize", t: now(), width: innerWidth, height: innerHeight }));

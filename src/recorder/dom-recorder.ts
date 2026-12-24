@@ -26,6 +26,9 @@ export class DomRecorder {
   ) {
     const Observer = (doc.defaultView as (Window & typeof globalThis) | null)?.MutationObserver ?? MutationObserver;
     this.observer = new Observer(guard((records: MutationRecord[]) => this.process(records)));
+    for (const el of doc.querySelectorAll("*")) {
+      if (el.scrollLeft || el.scrollTop) this.mirror.scrolled.add(el);
+    }
   }
 
   start(): void {
@@ -84,15 +87,26 @@ export class DomRecorder {
       if (id !== undefined) change.removes.push(id);
     }
 
-    // Last in document order first, so the sibling to insert before always exists already.
-    roots.sort((a, b) => (a.compareDocumentPosition(b) & 4 /* b follows a */ ? 1 : -1));
     const fresh = new Set<number>();
-    for (const node of roots) {
-      const parent = this.mirror.get(node.parentNode!);
-      if (parent === undefined) continue;
-      const next = this.nextRecordedSibling(node);
-      const serialized = serialize(node, this.mirror, (id) => fresh.add(id));
-      if (serialized) change.adds.push({ parent, next, node: serialized });
+    const waiting = new Set(roots);
+    for (const root of roots) {
+      const parent = this.mirror.get(root.parentNode!);
+      if (parent === undefined || !waiting.has(root)) continue;
+
+      // Neighbours that are waiting too go in last one first, so the sibling to insert before always exists already.
+      // Sorting with compareDocumentPosition() would do, but it is very slow among thousands of siblings.
+      const run: Node[] = [];
+      let next: number | null = null;
+      for (let node: Node | null = root; node && next === null; node = node.nextSibling) {
+        if (waiting.delete(node)) run.push(node);
+        else next = this.mirror.get(node) ?? null;
+      }
+      for (const node of run.reverse()) {
+        const serialized = serialize(node, this.mirror, (id) => fresh.add(id));
+        if (!serialized) continue;
+        change.adds.push({ parent, next, node: serialized });
+        next = serialized.id;
+      }
     }
 
     for (const [el, names] of attrs) {
@@ -112,14 +126,6 @@ export class DomRecorder {
     if (change.removes.length || change.adds.length || change.attrs.length || change.texts.length) {
       this.handlers.onChange(change);
     }
-  }
-
-  private nextRecordedSibling(node: Node): number | null {
-    for (let next = node.nextSibling; next; next = next.nextSibling) {
-      const id = this.mirror.get(next);
-      if (id !== undefined) return id;
-    }
-    return null;
   }
 
   /** "nested" means inside another node of `within`, which will bring it along. */

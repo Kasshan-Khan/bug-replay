@@ -4,6 +4,8 @@ export class Mirror {
   private next = 1;
   /** Last recorded state of each form control, to notice changes that fire no event. */
   readonly forms = new WeakMap<Element, string>();
+  /** Elements that have ever been scrolled. Asking every element for its position is slow. */
+  readonly scrolled = new WeakSet<Element>();
 
   get(node: Node): number | undefined {
     return this.ids.get(node);

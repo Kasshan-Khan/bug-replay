@@ -1,7 +1,7 @@
 import type { FormState, SerializedElement, SerializedNode } from "../shared/events";
 import { INERT_TAGS, isAllowedAttribute } from "../shared/sanitize";
 import type { Mirror } from "./mirror";
-import { isBlocked, maskInputValue, maskText, privacyOf, type Privacy } from "./privacy";
+import { isBlocked, isPrivacyAttribute, maskInputValue, maskText, privacyOf, type Privacy } from "./privacy";
 
 const HTML_NS = "http://www.w3.org/1999/xhtml";
 const ELEMENT = 1;
@@ -45,8 +45,9 @@ export function serialize(node: Node, mirror: Mirror, onVisit?: (id: number) => 
     }
     if (isPlaceholder(el)) return out;
 
-    const privacy = changesPrivacy(el) ? privacyOf(el) : inherited;
-    for (const { name } of Array.from(el.attributes)) {
+    const names = el.getAttributeNames();
+    const privacy = names.some(isPrivacyAttribute) ? privacyOf(el) : inherited;
+    for (const name of names) {
       const value = readAttribute(el, name, privacy);
       if (value !== null) out.attrs[name] = value;
     }
@@ -58,7 +59,7 @@ export function serialize(node: Node, mirror: Mirror, onVisit?: (id: number) => 
       out.form = form;
       mirror.forms.set(el, JSON.stringify(form));
     }
-    if (el.scrollLeft || el.scrollTop) out.scroll = [Math.round(el.scrollLeft), Math.round(el.scrollTop)];
+    if (mirror.scrolled.has(el)) out.scroll = [Math.round(el.scrollLeft), Math.round(el.scrollTop)];
 
     if (!hidesChildren(el)) {
       for (let child = el.firstChild; child; child = child.nextSibling) {
@@ -68,12 +69,6 @@ export function serialize(node: Node, mirror: Mirror, onVisit?: (id: number) => 
     }
     return out;
   }
-}
-
-function changesPrivacy(el: Element): boolean {
-  return (
-    el.hasAttribute("data-replay-mask") || el.hasAttribute("data-replay-unmask") || el.hasAttribute("contenteditable")
-  );
 }
 
 export function readText(node: Node, privacy: Privacy): string {
@@ -119,7 +114,9 @@ export function readForm(el: Element, privacy: Privacy): FormState | undefined {
     return { value: maskInputValue(el, (el as HTMLTextAreaElement).value, privacy) };
   }
   if (el.localName === "select" && privacy !== "mask") {
-    const options = Array.from((el as HTMLSelectElement).options);
+    const select = el as HTMLSelectElement;
+    if (!select.multiple) return { selected: select.selectedIndex < 0 ? [] : [select.selectedIndex] };
+    const options = Array.from(select.options);
     return { selected: options.flatMap((option, index) => (option.selected ? [index] : [])) };
   }
   return undefined;
