@@ -30,12 +30,17 @@
   }
 
   function runDeferred() {
-    return time(() => {
-      for (const [id, callback] of [...deferred]) {
-        deferred.delete(id);
-        callback();
-      }
-    });
+    // Old events are merged when a newer one arrives, and times are in whole milliseconds.
+    for (const end = performance.now() + 2; performance.now() < end; );
+    window.dispatchEvent(new Event("resize"));
+
+    const times = [0];
+    while (deferred.size) {
+      const [[id, callback]] = deferred;
+      deferred.delete(id);
+      times.push(time(callback));
+    }
+    return { later: times.reduce((a, b) => a + b), longest: Math.max(...times) };
   }
 
   // The same numbers on every run, so that both pages do exactly the same work.
@@ -126,19 +131,17 @@
       return document.querySelectorAll("*").length;
     },
 
-    start(options) {
+    /** Takes a snapshot of the whole page. `keepMs: 0` means that every change is merged into it right away. */
+    start() {
       recorder?.stop();
       deferred.clear();
-      return time(() => (recorder = BugReplay.startRecorder({ onReport() {}, ...options })));
+      return time(() => (recorder = BugReplay.startRecorder({ onReport() {}, keepMs: 0 })));
     },
 
-    /** After start({ checkpointMs: 0 }), any event makes the recorder take its next snapshot. */
-    snapshot() {
-      window.dispatchEvent(new Event("resize"));
-      return runDeferred();
-    },
-
-    /** `now` is what the user waits for, `later` is the work the recorder put off. */
+    /**
+     * `now` is what the user waits for, and `later` is the work the recorder put off. That is done in
+     * several steps, and `longest` is the longest one.
+     */
     async measure(name) {
       const operation = operations[name];
       operation.prepare?.();
@@ -151,7 +154,7 @@
       await null; // The recorder's MutationObserver runs before this continues.
       layout();
       const now = performance.now() - start;
-      return { now, later: runDeferred() };
+      return { now, ...runDeferred() };
     },
 
     async finish(name) {

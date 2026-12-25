@@ -3,6 +3,7 @@
  *
  *   npm run bench              this computer
  *   npm run bench -- --cpu 4   processor slowed down 4 times, roughly a mid-range phone
+ *   npm run bench -- --page Large
  *
  * The same page is opened twice, with and without the recorder, and the two take turns so that
  * anything else the computer is doing hits both.
@@ -17,9 +18,8 @@ import { chromium, type Page } from "@playwright/test";
 interface Bench {
   operations: string[];
   build(size: { rows: number; fields: number; dropdowns: number }): number;
-  start(options?: { checkpointMs: number }): number;
-  snapshot(): number;
-  measure(name: string): Promise<{ now: number; later: number }>;
+  start(): number;
+  measure(name: string): Promise<{ now: number; later: number; longest: number }>;
   finish(name: string): Promise<void>;
   report(): string;
 }
@@ -32,7 +32,7 @@ const PAGES = [
 ];
 
 const { values } = parseArgs({
-  options: { cpu: { type: "string", default: "1" }, runs: { type: "string", default: "20" } },
+  options: { cpu: { type: "string", default: "1" }, runs: { type: "string", default: "20" }, page: { type: "string" } },
 });
 const cpu = Number(values.cpu);
 const runs = Number(values.runs);
@@ -61,7 +61,7 @@ const url = `http://127.0.0.1:${(server.address() as AddressInfo).port}/`;
 const browser = await chromium.launch();
 try {
   console.log(`Chromium ${browser.version()}, ${runs} runs each, processor slowed down ${cpu}x. Medians in ms.`);
-  for (const size of PAGES) await benchmark(size);
+  for (const size of PAGES) if (!values.page || size.name === values.page) await benchmark(size);
 } finally {
   await browser.close();
   server.close();
@@ -75,24 +75,21 @@ async function benchmark(size: (typeof PAGES)[number]): Promise<void> {
 
   const before = await memoryUsed(recorded);
   const starts: number[] = [];
-  const snapshots: number[] = [];
-  for (let i = 0; i < 10; i++) {
-    starts.push(await recorded.evaluate(() => bench.start({ checkpointMs: 0 })));
-    snapshots.push(await recorded.evaluate(() => bench.snapshot()));
-  }
-  const memory = (await memoryUsed(recorded)) - before; // The recorder keeps two snapshots.
-  await recorded.evaluate(() => bench.start());
+  for (let i = 0; i < 10; i++) starts.push(await recorded.evaluate(() => bench.start()));
+  await recorded.evaluate(() => bench.measure("Change one text"));
+  const memory = (await memoryUsed(recorded)) - before;
   const report = await recorded.evaluate(() => bench.report());
 
   console.log(`\n${size.name} page: ${elements.toLocaleString("en")} elements`);
-  console.log(`Starting: ${format(starts)}. Every 30 seconds: ${format(snapshots)}. Memory: ${kilobytes(memory)}.`);
-  console.log(`One snapshot: ${kilobytes(report.length)}, compressed ${kilobytes(gzipSync(report).length)}.`);
+  console.log(`Starting: ${format(starts)}. Memory: ${kilobytes(memory)}.`);
+  console.log(`Snapshot: ${kilobytes(report.length)}, compressed ${kilobytes(gzipSync(report).length)}.`);
 
   const rows: Record<string, Record<string, string>> = {};
   for (const name of await plain.evaluate(() => bench.operations)) {
     const without: number[] = [];
     const extra: number[] = [];
     const later: number[] = [];
+    const longest: number[] = [];
     for (let i = -3; i < runs; i++) {
       const a = await plain.evaluate((name) => bench.measure(name), name);
       const b = await recorded.evaluate((name) => bench.measure(name), name);
@@ -100,9 +97,15 @@ async function benchmark(size: (typeof PAGES)[number]): Promise<void> {
       without.push(a.now);
       extra.push(b.now - a.now);
       later.push(b.later);
+      longest.push(b.longest);
     }
     for (const page of [plain, recorded]) await page.evaluate((name) => bench.finish(name), name);
-    rows[name] = { "page alone": format(without), "recorder adds": format(extra), "and later": format(later) };
+    rows[name] = {
+      "page alone": format(without),
+      "recorder adds": format(extra),
+      "and later": format(later),
+      "in steps up to": format(longest),
+    };
   }
   console.table(rows);
   await plain.close();

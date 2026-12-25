@@ -1,7 +1,7 @@
 import type { DomChange, SerializedElement } from "../shared/events";
 import { Mirror } from "./mirror";
 import { isPrivacyAttribute, privacyOf } from "./privacy";
-import { hidesChildren, isPlaceholder, readAttribute, readText, serialize } from "./serialize";
+import { hidesChildren, isPlaceholder, readAttribute, readText, serialize, SILENT, silentState } from "./serialize";
 
 const ELEMENT = 1;
 
@@ -27,7 +27,8 @@ export class DomRecorder {
     const Observer = (doc.defaultView as (Window & typeof globalThis) | null)?.MutationObserver ?? MutationObserver;
     this.observer = new Observer(guard((records: MutationRecord[]) => this.process(records)));
     for (const el of doc.querySelectorAll("*")) {
-      if (el.scrollLeft || el.scrollTop) this.mirror.scrolled.add(el);
+      // The scrolling element stands for the page itself, which is recorded separately.
+      if ((el.scrollLeft || el.scrollTop) && el !== doc.scrollingElement) this.mirror.scrolled.add(el);
     }
   }
 
@@ -44,6 +45,14 @@ export class DomRecorder {
     if (records.length) this.process(records);
   }
 
+  /** Records stylesheets and boxes again if they have changed. */
+  flushSilent(): void {
+    const changed = [...this.doc.querySelectorAll(SILENT)].filter(
+      (el) => this.isRecorded(el) && silentState(el) !== this.mirror.silent.get(el),
+    );
+    if (changed.length) this.process(this.observer.takeRecords(), changed);
+  }
+
   snapshot(): SerializedElement {
     return serialize(this.doc.documentElement, this.mirror) as SerializedElement;
   }
@@ -52,8 +61,9 @@ export class DomRecorder {
     return this.mirror.get(node) !== undefined && this.locate(node) === "visible";
   }
 
-  private process(records: MutationRecord[]): void {
-    const added = new Set<Node>();
+  /** `changed` are elements to record again from scratch. */
+  private process(records: MutationRecord[], changed: Element[] = []): void {
+    const added = new Set<Node>(changed);
     const removed = new Set<Node>();
     const attrs = new Map<Element, Set<string>>();
     const texts = new Set<Node>();

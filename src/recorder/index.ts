@@ -1,7 +1,7 @@
 import { SCHEMA_VERSION, type ErrorEvent, type ReplayEvent, type Report } from "../shared/events";
-import { SegmentBuffer } from "./buffer";
 import { describe, isLabelClick } from "./describe";
 import { DomRecorder } from "./dom-recorder";
+import { History } from "./history";
 import { isBlocked, privacyOf } from "./privacy";
 import { readForm } from "./serialize";
 
@@ -14,10 +14,10 @@ export interface RecorderOptions {
    * `leaving` means the page is being closed, so only synchronous work will still finish.
    */
   onReport(report: Report, context: { leaving: boolean }): void;
-  /** A report covers between one and two of these intervals. Default 30 seconds. */
-  checkpointMs?: number;
-  /** Also take a new snapshot after this many events, whatever the time. Default 5000. */
-  checkpointEvents?: number;
+  /** How much of the time before an error a report covers. Default one minute. */
+  keepMs?: number;
+  /** Less than that if there are more events than this. Default 8000. */
+  keepEvents?: number;
   /** How long to keep recording after an error, to show what the user did next. Default 1500 ms. */
   afterErrorMs?: number;
   /** Stop reporting after this many reports on one page load. Default 5. */
@@ -32,22 +32,26 @@ export interface Recorder {
 
 const MOVE_INTERVAL_MS = 50;
 const SYNC_INTERVAL_MS = 100;
+const SILENT_INTERVAL_MS = 1_000;
+/** Merging old events may take this long even when the browser is never idle. */
+const MIN_MERGE_MS = 4;
 const MAX_ERRORS_PER_REPORT = 10;
 
 export function startRecorder(options: RecorderOptions): Recorder {
-  const { onReport, checkpointMs = 30_000, checkpointEvents = 5_000, afterErrorMs = 1_500, maxReports = 5 } = options;
+  const { onReport, keepMs = 60_000, keepEvents = 8_000, afterErrorMs = 1_500, maxReports = 5 } = options;
 
   const startedAt = Date.now();
   const origin = performance.now();
   const now = () => Math.round(performance.now() - origin);
 
-  const buffer = new SegmentBuffer();
+  const history = new History();
   const listeners = new AbortController();
   const scrolled = new Set<Element>();
   let pageScroll = "";
   let syncTimer: number | undefined;
+  let silentTimer: number | undefined;
   let reportTimer: number | undefined;
-  let checkpointPending = false;
+  let merging = false;
   let stopped = false;
   let reports = 0;
   let errorsInReport = 0;
@@ -78,14 +82,31 @@ export function startRecorder(options: RecorderOptions): Recorder {
   );
 
   function push(event: ReplayEvent): void {
-    buffer.push(event);
-    const due = event.t - buffer.segmentStart >= checkpointMs || buffer.segmentLength >= checkpointEvents;
-    if (due) scheduleCheckpoint();
+    history.push(event);
+    if (history.length > 2 * keepEvents) history.mergeOldest(); // The browser cannot keep up.
+    // Not for every single event that gets too old.
+    if (!merging && hasOldEvents(1.1)) scheduleMerge();
+  }
+
+  function hasOldEvents(tolerance = 1): boolean {
+    return history.oldest < now() - keepMs * tolerance || history.length > keepEvents * tolerance;
+  }
+
+  function scheduleMerge(): void {
+    merging = true;
+    const merge = guard((deadline?: IdleDeadline) => {
+      const until = performance.now() + Math.max(deadline?.timeRemaining() ?? 0, MIN_MERGE_MS);
+      while (hasOldEvents() && performance.now() < until) history.mergeSome();
+      merging = false;
+      if (hasOldEvents()) scheduleMerge();
+    });
+    if ("requestIdleCallback" in window) requestIdleCallback(merge, { timeout: 2_000 });
+    else setTimeout(merge, 0);
   }
 
   function snapshot(): void {
     pageScroll = `${Math.round(scrollX)},${Math.round(scrollY)}`;
-    buffer.startSegment({
+    push({
       type: "snapshot",
       t: now(),
       root: dom.snapshot(),
@@ -94,25 +115,28 @@ export function startRecorder(options: RecorderOptions): Recorder {
     });
   }
 
-  function scheduleCheckpoint(): void {
-    if (checkpointPending) return;
-    checkpointPending = true;
-    const run = guard(() => {
-      flush();
-      snapshot();
-      checkpointPending = false;
-    });
-    if ("requestIdleCallback" in window) requestIdleCallback(run, { timeout: 2_000 });
-    else setTimeout(run, 0);
-  }
-
+  /** Records everything up to this moment. */
   function flush(): void {
     dom.flush();
+    flushSilent();
     sync();
   }
 
+  function flushSilent(): void {
+    clearTimeout(silentTimer);
+    silentTimer = undefined;
+    dom.flushSilent();
+  }
+
   function scheduleSync(): void {
-    syncTimer ??= window.setTimeout(guard(flush), SYNC_INTERVAL_MS);
+    syncTimer ??= window.setTimeout(
+      guard(() => {
+        dom.flush();
+        sync();
+      }),
+      SYNC_INTERVAL_MS,
+    );
+    silentTimer ??= window.setTimeout(guard(flushSilent), SILENT_INTERVAL_MS);
   }
 
   /** Scroll positions and form values change without a DOM mutation. */
@@ -183,7 +207,7 @@ export function startRecorder(options: RecorderOptions): Recorder {
       url: location.origin + location.pathname,
       startedAt,
       userAgent: navigator.userAgent,
-      events: buffer.events(),
+      events: history.since(now() - keepMs),
     };
   }
 
@@ -192,6 +216,7 @@ export function startRecorder(options: RecorderOptions): Recorder {
     dom.stop();
     listeners.abort();
     clearTimeout(syncTimer);
+    clearTimeout(silentTimer);
     clearTimeout(reportTimer);
   }
 
@@ -230,7 +255,11 @@ export function startRecorder(options: RecorderOptions): Recorder {
     }
     scheduleSync();
   });
-  listen(window, "resize", () => push({ type: "resize", t: now(), width: innerWidth, height: innerHeight }));
+  listen(window, "resize", () => {
+    push({ type: "resize", t: now(), width: innerWidth, height: innerHeight });
+    scheduleSync();
+  });
+  listen(document, "load", scheduleSync); // Stylesheets and iframes.
   listen<globalThis.ErrorEvent>(window, "error", (event) => {
     if (event.target !== window) return; // A failed image or script, not a JavaScript error.
     onError({ source: "error", message: event.message, stack: event.error?.stack });
@@ -242,8 +271,6 @@ export function startRecorder(options: RecorderOptions): Recorder {
   });
   // The user may leave before the timer fires.
   listen(window, "pagehide", () => sendReport(true));
-  // Stylesheets that were still loading at the start can be inlined now.
-  if (document.readyState !== "complete") listen(window, "load", scheduleCheckpoint);
 
   guard(() => {
     snapshot();

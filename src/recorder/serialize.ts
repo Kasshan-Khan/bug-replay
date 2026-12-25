@@ -22,6 +22,13 @@ export function hidesChildren(el: Element): boolean {
   return isPlaceholder(el) || el.localName === "textarea";
 }
 
+/** Elements with a state that neither a DOM change nor an event announces. */
+export const SILENT = "link,style,iframe,[data-replay-block]";
+
+export function silentState(el: Element): string {
+  return hasBox(el) ? readBox(el).join() : String(readRules(el)?.length);
+}
+
 export function serialize(node: Node, mirror: Mirror, onVisit?: (id: number) => void): SerializedNode | null {
   const parent = node.parentElement;
   return visit(node, privacyOf(parent));
@@ -39,10 +46,8 @@ export function serialize(node: Node, mirror: Mirror, onVisit?: (id: number) => 
     const out: SerializedElement = { k: "el", id, tag: el.localName, attrs: {}, children: [] };
     if (el.namespaceURI && el.namespaceURI !== HTML_NS) out.ns = el.namespaceURI;
 
-    if (isBlocked(el) || el.localName === "iframe") {
-      const { width, height } = el.getBoundingClientRect();
-      out.box = [Math.round(width), Math.round(height)];
-    }
+    if (hasBox(el)) out.box = readBox(el);
+    if (out.box || out.tag === "link" || out.tag === "style") mirror.silent.set(el, silentState(el));
     if (isPlaceholder(el)) return out;
 
     const names = el.getAttributeNames();
@@ -122,7 +127,17 @@ export function readForm(el: Element, privacy: Privacy): FormState | undefined {
   return undefined;
 }
 
-function readStylesheet(el: Element): string | undefined {
+function hasBox(el: Element): boolean {
+  return el.localName === "iframe" || isBlocked(el);
+}
+
+function readBox(el: Element): [number, number] {
+  const { width, height } = el.getBoundingClientRect();
+  return [Math.round(width), Math.round(height)];
+}
+
+/** Undefined when the player can do without them, or has to load them itself. */
+function readRules(el: Element): CSSRuleList | undefined {
   const isLink = el.localName === "link";
   // CSS-in-JS libraries insert rules without text, leaving the <style> looking empty.
   const isEmptyStyle = el.localName === "style" && !el.textContent?.trim();
@@ -133,11 +148,17 @@ function readStylesheet(el: Element): string | undefined {
   // Just after `href` changes, `sheet` is still the old one. Let the player load the new URL.
   if (isLink && sheet.href !== (el as HTMLLinkElement).href) return undefined;
   try {
-    const css = Array.from(sheet.cssRules, (rule) => rule.cssText).join("\n");
-    return absolutizeCss(css, sheet.href ?? el.baseURI);
+    return sheet.cssRules;
   } catch {
     return undefined; // Cross-origin sheet: unreadable, so the player loads it by URL.
   }
+}
+
+function readStylesheet(el: Element): string | undefined {
+  const rules = readRules(el);
+  if (!rules) return undefined;
+  const css = Array.from(rules, (rule) => rule.cssText).join("\n");
+  return absolutizeCss(css, (el as HTMLLinkElement).sheet?.href ?? el.baseURI);
 }
 
 function absolutize(url: string, base: string): string {
