@@ -1,0 +1,104 @@
+import { gunzipSync } from "node:zlib";
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { RECORDINGS_PER_ISSUE } from "../../server/routes/ingest.ts";
+import { createProject, makeReport, send, signUp, startTestServer, type TestServer } from "./support.ts";
+
+let server: TestServer;
+let user: Awaited<ReturnType<typeof signUp>>;
+let project: { id: string; publicKey: string };
+
+beforeAll(async () => {
+  server = await startTestServer("ingest");
+});
+afterAll(() => server.close());
+beforeEach(async () => {
+  user = await signUp(server.app);
+  project = await createProject(user);
+});
+
+const issues = async (status = "open") =>
+  (await user.request("GET", `/api/projects/${project.id}/issues?status=${status}`)).json().issues;
+const issueDetails = async () => (await user.request("GET", `/api/issues/${(await issues())[0].id}`)).json();
+
+describe("receiving reports", () => {
+  it("stores a report that can be read back unchanged", async () => {
+    const report = makeReport();
+    expect((await send(server.app, project.publicKey, report)).statusCode).toBe(202);
+
+    const details = await issueDetails();
+    expect(details).toMatchObject({ title: "TypeError: x is undefined", culprit: "pay in /a.js", reportCount: 1 });
+    expect(details.reports).toMatchObject([{ id: report.id, url: report.url, durationMs: 120 }]);
+    const recording = await user.request("GET", `/api/reports/${report.id}/recording`);
+    expect(recording.headers["content-encoding"]).toBe("gzip");
+    expect(JSON.parse(gunzipSync(recording.rawPayload).toString())).toEqual(report);
+  });
+
+  it("makes one issue when many users hit a new bug at the same moment", async () => {
+    const responses = await Promise.all(Array.from({ length: 60 }, () => send(server.app, project.publicKey, makeReport())));
+    expect(new Set(responses.map((response) => response.statusCode))).toEqual(new Set([202]));
+    expect(await issues()).toHaveLength(1);
+    const details = await issueDetails();
+    expect(details.reportCount).toBe(60);
+    expect(details.reports).toHaveLength(RECORDINGS_PER_ISSUE);
+  });
+
+  it("keeps the newest recordings", async () => {
+    const reports = Array.from({ length: RECORDINGS_PER_ISSUE + 3 }, () => makeReport());
+    for (const report of reports) await send(server.app, project.publicKey, report);
+    const kept = (await issueDetails()).reports.map((report: { id: string }) => report.id);
+    expect(kept).toEqual(reports.slice(3).reverse().map((report) => report.id));
+  });
+
+  it("counts a report once, however often it arrives", async () => {
+    const report = makeReport();
+    const copies = await Promise.all(Array.from({ length: 10 }, () => send(server.app, project.publicKey, report)));
+    copies.push(await send(server.app, project.publicKey, report));
+    expect(new Set(copies.map((response) => response.statusCode))).toEqual(new Set([202]));
+    expect((await issueDetails()).reportCount).toBe(1);
+  });
+
+  it("does not create an empty issue when a known id comes back with another error", async () => {
+    const report = makeReport();
+    await send(server.app, project.publicKey, report);
+    await send(server.app, project.publicKey, { ...makeReport("Something else"), id: report.id });
+    expect(await issues()).toHaveLength(1);
+  });
+
+  it("reopens a resolved issue when the bug comes back", async () => {
+    await send(server.app, project.publicKey, makeReport());
+    const { id } = (await issues())[0];
+    await user.request("PATCH", `/api/issues/${id}`, { status: "resolved" });
+    expect(await issues()).toHaveLength(0);
+    expect(await issues("resolved")).toHaveLength(1);
+
+    await send(server.app, project.publicKey, makeReport());
+    expect(await issues()).toMatchObject([{ id, status: "open", reportCount: 2, reopenedAt: expect.any(String) }]);
+  });
+
+  it("rejects bad reports, unknown keys and websites that are not allowed", async () => {
+    const statusOf = async (...args: Parameters<typeof send> extends [unknown, ...infer Rest] ? Rest : never) =>
+      (await send(server.app, ...args)).statusCode;
+    expect(await statusOf(project.publicKey, { nope: true })).toBe(400);
+    expect(await statusOf("pk_unknown", makeReport())).toBe(404);
+    expect(await statusOf(project.publicKey, Buffer.alloc(3 * 1024 * 1024, " "))).toBe(413);
+
+    const allowedOrigins = ["https://Shop.example:443"];
+    const updated = await user.request("PATCH", `/api/projects/${project.id}`, { allowedOrigins });
+    expect(updated.json().allowedOrigins).toEqual(["https://shop.example"]);
+    expect(await statusOf(project.publicKey, makeReport())).toBe(403);
+    expect(await statusOf(project.publicKey, makeReport(), { origin: "https://evil.example" })).toBe(403);
+    expect(await statusOf(project.publicKey, makeReport(), { origin: "https://shop.example" })).toBe(202);
+  });
+});
+
+it("limits how many reports one address can send", async () => {
+  const limited = await startTestServer("limits", { INGEST_LIMIT: "3" });
+  try {
+    const { publicKey } = await createProject(await signUp(limited.app));
+    const codes = [];
+    for (let i = 0; i < 5; i++) codes.push((await send(limited.app, publicKey, makeReport())).statusCode);
+    expect(codes).toEqual([202, 202, 202, 429, 429]);
+  } finally {
+    await limited.close();
+  }
+});
