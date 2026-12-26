@@ -1,0 +1,92 @@
+import { existsSync } from "node:fs";
+import { resolve } from "node:path";
+import cookie from "@fastify/cookie";
+import rateLimit from "@fastify/rate-limit";
+import serveStatic from "@fastify/static";
+import Fastify, { type FastifyInstance } from "fastify";
+import type { Config } from "./config.ts";
+import type { Database } from "./database.ts";
+import { authRoutes } from "./routes/auth.ts";
+import { ingestRoutes } from "./routes/ingest.ts";
+import { issueRoutes } from "./routes/issues.ts";
+import { projectRoutes } from "./routes/projects.ts";
+
+const DIST = resolve(import.meta.dirname, "../dist");
+
+// The replay frame inherits this policy, so it has to allow images, fonts and styles from
+// the recorded sites.
+const CONTENT_SECURITY_POLICY = [
+  "default-src 'self'",
+  "script-src 'self'",
+  "connect-src 'self'",
+  "img-src * data: blob:",
+  "media-src *",
+  "font-src * data:",
+  "style-src * 'unsafe-inline'",
+  "object-src 'none'",
+  "base-uri 'none'",
+  "form-action 'self'",
+  "frame-ancestors 'none'",
+].join("; ");
+
+export async function buildApp(options: { db: Database; config: Config; log?: boolean }): Promise<FastifyInstance> {
+  const { db, config, log = false } = options;
+  const app = Fastify({ logger: log && { level: "info" }, trustProxy: config.trustProxy });
+
+  // Only JSON, which a form on another site cannot send (CSRF).
+  app.removeContentTypeParser("text/plain");
+  app.decorateRequest("userId", "");
+
+  app.setErrorHandler((error: Error & { statusCode?: number }, request, reply) => {
+    const statusCode = error.statusCode ?? 500;
+    if (statusCode >= 500) request.log.error(error);
+    return reply.code(statusCode).send({ message: statusCode >= 500 ? "Something went wrong." : error.message });
+  });
+
+  await app.register(cookie);
+  await app.register(rateLimit, { global: false });
+
+  app.get("/api/health", async () => {
+    await db.query("select 1");
+    return { ok: true };
+  });
+  await app.register(ingestRoutes, { db, config });
+  await app.register(authRoutes, { db, config });
+  await app.register(projectRoutes, { db });
+  await app.register(issueRoutes, { db });
+  await registerFiles(app);
+  return app;
+}
+
+async function registerFiles(app: FastifyInstance): Promise<void> {
+  const dashboard = resolve(DIST, "dashboard");
+  await app.register(serveStatic, { root: resolve(DIST, "recorder"), serve: false });
+
+  app.get("/bug-replay.js", (_request, reply) =>
+    reply
+      .header("cross-origin-resource-policy", "cross-origin")
+      .sendFile("bug-replay.js", resolve(DIST, "recorder"), { maxAge: "5m" }),
+  );
+
+  if (existsSync(resolve(dashboard, "index.html"))) {
+    await app.register(serveStatic, {
+      root: resolve(dashboard, "assets"),
+      prefix: "/assets/",
+      decorateReply: false,
+      immutable: true, // The file names contain a hash of the content.
+      maxAge: "1y",
+    });
+  }
+
+  app.setNotFoundHandler((request, reply) => {
+    const isPage = request.method === "GET" && !request.url.startsWith("/api/") && !/\.\w+$/.test(request.url);
+    if (!isPage || !existsSync(resolve(dashboard, "index.html"))) {
+      return reply.code(404).send({ message: "Not found." });
+    }
+    return reply
+      .header("content-security-policy", CONTENT_SECURITY_POLICY)
+      .header("x-content-type-options", "nosniff")
+      .header("referrer-policy", "same-origin")
+      .sendFile("index.html", dashboard, { maxAge: 0 });
+  });
+}
