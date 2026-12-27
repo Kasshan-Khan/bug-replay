@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Slow Pour: coffee gear</title>
+    <script src="%BUG_REPLAY_HOST%/bug-replay.js" data-key="%BUG_REPLAY_KEY%"></script>
+    <link rel="stylesheet" href="./shop.css" />
+    <script type="module" src="./shop.ts"></script>
+  </head>
+  <body>
+    <p class="promo">Use code <strong>BREW10</strong> for 10% off one item.</p>
+    <header class="top">
+      <h1>Slow Pour</h1>
+      <p>Coffee gear for unhurried mornings</p>
+    </header>
+    <main class="layout">
+      <section aria-labelledby="products-title">
+        <h2 id="products-title">Gear</h2>
+        <div class="products" id="products"></div>
+      </section>
+      <aside class="cart" aria-labelledby="cart-title">
+        <h2 id="cart-title">Your cart</h2>
+        <ul class="lines" id="lines"></ul>
+        <form class="coupon" id="coupon-form">
+          <input name="coupon" aria-label="Discount code" placeholder="Discount code" data-replay-unmask />
+          <button class="quiet">Apply</button>
+        </form>
+        <p class="note" id="coupon-note" role="status"></p>
+        <dl class="totals" id="totals"></dl>
+        <form class="checkout" id="checkout-form">
+          <label>Name <input name="name" autocomplete="name" required /></label>
+          <label>Email <input name="email" type="email" autocomplete="email" required /></label>
+          <label class="gift"><input name="gift" type="checkbox" /> This is a gift</label>
+          <button class="primary" id="place-order">Place order</button>
+        </form>
+      </aside>
+    </main>
+  </body>
+</html>
