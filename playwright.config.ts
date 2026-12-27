@@ -2,6 +2,7 @@ import { defineConfig } from "@playwright/test";
 
 /** Not the development ports, so the tests can never end up talking to the development database. */
 export const SERVER = "http://localhost:5192";
+export const DEMO_SERVER = "http://localhost:5193";
 export const SHOP = "http://localhost:5190";
 
 export default defineConfig({

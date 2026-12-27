@@ -30,6 +30,8 @@ export async function projectRoutes(app: FastifyInstance, { db }: { db: Database
     "/api/projects",
     { schema: { body: { type: "object", required: ["name"], additionalProperties: false, properties: { name } } } },
     async (request, reply) => {
+      // The limit on a guest's reports is per project.
+      if (request.isGuest) return reply.code(403).send({ message: "Guests have only one project." });
       const key = `pk_${randomBytes(12).toString("hex")}`;
       const { rows } = await db.query(
         `insert into projects (owner_id, name, public_key) values ($1, $2, $3) returning ${COLUMNS}`,

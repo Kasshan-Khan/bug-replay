@@ -2,12 +2,13 @@ import { Form, Link, Outlet, useMatches, useNavigate, useParams, useRouteLoaderD
 import { api, type Issue, type Project } from "../api";
 
 interface LayoutData {
-  email: string;
+  /** Guests of the public demo have none. */
+  email: string | null;
   projects: Project[];
 }
 
 export async function layoutLoader(): Promise<LayoutData> {
-  const [{ email }, projects] = await Promise.all([api<{ email: string }>("/me"), api<Project[]>("/projects")]);
+  const [{ email }, projects] = await Promise.all([api<{ email: string | null }>("/me"), api<Project[]>("/projects")]);
   return { email, projects };
 }
 
@@ -48,8 +49,8 @@ export function Layout() {
           </select>
         )}
         {current && <Link to={`/projects/${current}/setup`}>Setup</Link>}
-        <Link to="/projects/new">New project</Link>
-        <span className="account">{email}</span>
+        {email ? <Link to="/projects/new">New project</Link> : <a href="/shop/">Demo shop</a>}
+        <span className="account">{email ?? "Guest"}</span>
         <Form method="post" action="/logout">
           <button>Sign out</button>
         </Form>

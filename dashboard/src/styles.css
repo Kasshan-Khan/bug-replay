@@ -42,6 +42,8 @@ pre { margin: 0; padding: 12px; font: 13px/1.6 var(--mono); white-space: pre-wra
 .narrow section { display: grid; gap: 12px; justify-items: start; }
 .narrow section > * { max-width: 100%; }
 .narrow section pre { background: var(--panel); border: 1px solid var(--line); width: 100%; }
+.narrow.demo { width: min(520px, 100% - 48px); }
+.demo ol { padding-left: 20px; display: grid; gap: 8px; }
 .stack { display: grid; gap: 16px; width: 100%; }
 .stack label { display: grid; gap: 4px; }
 .stack button { justify-self: start; }

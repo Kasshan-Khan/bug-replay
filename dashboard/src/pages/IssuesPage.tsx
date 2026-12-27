@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { Link, useLoaderData, useRevalidator, type LoaderFunctionArgs } from "react-router";
 import { api, type Issue, type IssuePage, type IssueStatus } from "../api";
 import { count, timeAgo } from "../format";
+import { useLayoutData } from "./Layout";
 
 interface LoaderData extends IssuePage {
   projectId: string;
@@ -44,6 +45,7 @@ export function IssuesPage() {
 }
 
 function IssueList({ projectId, status, issues: firstPage, next: firstNext }: LoaderData) {
+  const isGuest = useLayoutData().email === null;
   const [older, setOlder] = useState<IssuePage>();
   const [state, setState] = useState<"idle" | "loading" | "failed">("idle");
   const next = older ? older.next : firstNext;
@@ -63,6 +65,13 @@ function IssueList({ projectId, status, issues: firstPage, next: firstNext }: Lo
     }
   }
 
+  if (!issues.length && status === "open" && isGuest) {
+    return (
+      <p className="empty">
+        Nothing has broken yet. <a href="/shop/">Go and break the demo shop</a>.
+      </p>
+    );
+  }
   if (!issues.length) {
     return status === "resolved" ? (
       <p className="empty">Nothing resolved yet. Issues you mark as resolved move here.</p>

@@ -2,7 +2,8 @@ import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { createBrowserRouter, redirect } from "react-router";
 import { RouterProvider } from "react-router/dom";
-import { api, signedIn, type Project } from "./api";
+import { api, settings, signedIn, type Project } from "./api";
+import { DemoPage, startDemoAction } from "./pages/DemoPage";
 import { ErrorPage } from "./pages/ErrorPage";
 import { IssuePage, issueAction, issueLoader } from "./pages/IssuePage";
 import { IssuesPage, issuesLoader } from "./pages/IssuesPage";
@@ -13,6 +14,8 @@ import { SignInPage, signInAction, signOutAction, signUpAction } from "./pages/S
 import "../../src/player/player.css";
 import "./styles.css";
 
+const demoRoute = { path: "/demo", element: <DemoPage />, action: startDemoAction };
+
 const router = createBrowserRouter([
   {
     errorElement: <ErrorPage />,
@@ -20,6 +23,7 @@ const router = createBrowserRouter([
     children: [
       { path: "/login", element: <SignInPage key="login" mode="login" />, action: signInAction },
       { path: "/signup", element: <SignInPage key="signup" mode="signup" />, action: signUpAction },
+      ...(settings.demo ? [demoRoute] : []),
       { path: "/logout", action: signOutAction },
       {
         id: "layout",

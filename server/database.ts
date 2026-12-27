@@ -8,8 +8,13 @@ const MIGRATIONS = new URL("./migrations/", import.meta.url);
 /** Any fixed number works, as long as every server instance uses the same one. */
 const MIGRATION_LOCK = 7_205_501;
 
-export function connect(databaseUrl: string): Database {
-  const pool = new pg.Pool({ connectionString: databaseUrl, max: 10, connectionTimeoutMillis: 5_000 });
+export function connect(databaseUrl: string, { reuse = true } = {}): Database {
+  const pool = new pg.Pool({
+    connectionString: databaseUrl,
+    max: 10,
+    maxUses: reuse ? Infinity : 1,
+    connectionTimeoutMillis: 5_000,
+  });
   // Without a listener, a dropped idle connection would crash the process.
   pool.on("error", (error) => console.error("Lost a database connection:", error.message));
   return pool;

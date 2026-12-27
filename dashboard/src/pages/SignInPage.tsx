@@ -1,5 +1,5 @@
 import { Form, Link, redirect, useActionData, useNavigation, useSearchParams, type ActionFunctionArgs } from "react-router";
-import { api, ApiError, safeNext } from "../api";
+import { api, ApiError, safeNext, settings } from "../api";
 
 const submitTo = (path: string) => async ({ request }: ActionFunctionArgs) => {
   const form = await request.formData();
@@ -16,7 +16,7 @@ export const signUpAction = submitTo("/auth/signup");
 
 export async function signOutAction() {
   await api("/auth/logout", "POST");
-  return redirect("/login");
+  return redirect("/");
 }
 
 export function SignInPage({ mode }: { mode: "login" | "signup" }) {
@@ -60,6 +60,11 @@ export function SignInPage({ mode }: { mode: "login" | "signup" }) {
         {isNew ? "Already have an account? " : "New here? "}
         <Link to={(isNew ? "/login" : "/signup") + query}>{isNew ? "Sign in" : "Create an account"}</Link>
       </p>
+      {settings.demo && (
+        <p>
+          Just looking? <Link to="/demo">Try the demo</Link>
+        </p>
+      )}
     </main>
   );
 }

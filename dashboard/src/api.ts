@@ -67,7 +67,9 @@ export async function api<T>(path: string, method = "GET", body?: unknown): Prom
   return data as T;
 }
 
-/** Redirects to the sign-in page when there is no session. */
+export const settings = await api<{ demo: boolean }>("/settings").catch(() => ({ demo: false }));
+
+/** Without a session, redirects to the sign-in page, or from the front page to the demo if there is one. */
 export function signedIn<A extends { request: Request }, T>(load: (args: A) => Promise<T>): (args: A) => Promise<T> {
   return async (args) => {
     try {
@@ -75,6 +77,7 @@ export function signedIn<A extends { request: Request }, T>(load: (args: A) => P
     } catch (error) {
       if (!(error instanceof ApiError) || error.status !== 401) throw error;
       const { pathname, search } = new URL(args.request.url);
+      if (pathname === "/" && settings.demo) throw redirect("/demo");
       throw redirect(`/login?next=${encodeURIComponent(pathname + search)}`);
     }
   };

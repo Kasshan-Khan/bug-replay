@@ -3,7 +3,7 @@ import { loadConfig } from "./config.ts";
 import { connect, migrate } from "./database.ts";
 
 const config = loadConfig();
-const db = connect(config.databaseUrl);
+const db = connect(config.databaseUrl, { reuse: config.reuseConnections });
 
 try {
   const applied = await migrate(db);

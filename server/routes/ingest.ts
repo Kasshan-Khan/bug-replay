@@ -12,6 +12,10 @@ const zip = promisify(gzip);
 export const RECORDINGS_PER_ISSUE = 20;
 const MAX_BODY_BYTES = 2 * 1024 * 1024;
 
+/** For each guest of the public demo. Far more than the shop needs. */
+const GUEST_MAX_REPORTS = 30;
+const GUEST_MAX_BODY_BYTES = 100_000;
+
 export async function ingestRoutes(app: FastifyInstance, { db, config }: { db: Database; config: Config }) {
   // Reports are sent without a JSON content type to avoid a CORS preflight.
   app.removeAllContentTypeParsers();
@@ -28,8 +32,9 @@ export async function ingestRoutes(app: FastifyInstance, { db, config }: { db: D
       config: { rateLimit: { max: config.limits.ingest, timeWindow: "1 minute" } },
     },
     async (request, reply) => {
-      const { rows } = await db.query<{ id: string; allowed_origins: string[] }>(
-        "select id, allowed_origins from projects where public_key = $1",
+      const { rows } = await db.query<{ id: string; allowed_origins: string[]; is_guest: boolean }>(
+        `select projects.id, allowed_origins, users.expires_at is not null as is_guest
+         from projects join users on users.id = owner_id where public_key = $1`,
         [request.params.key],
       );
       const project = rows[0];
@@ -41,12 +46,27 @@ export async function ingestRoutes(app: FastifyInstance, { db, config }: { db: D
         return reply.code(403).send({ message: "This website is not allowed to report to this project." });
       }
 
+      if (project.is_guest && (await countReports(db, project.id)) >= GUEST_MAX_REPORTS) {
+        return reply.code(403).send({ message: "This demo project is full." });
+      }
+
       const body = Buffer.isBuffer(request.body) ? request.body : Buffer.alloc(0);
+      if (project.is_guest && body.length > GUEST_MAX_BODY_BYTES) {
+        return reply.code(413).send({ message: "This page is too large for the demo." });
+      }
       const parsed = await parseReport(body);
       await store(db, project.id, parsed);
       return reply.code(202).send({ id: parsed.report.id });
     },
   );
+}
+
+async function countReports(db: Database, projectId: string): Promise<number> {
+  const { rows } = await db.query<{ total: number }>(
+    "select coalesce(sum(report_count), 0)::int as total from issues where project_id = $1",
+    [projectId],
+  );
+  return rows[0]!.total;
 }
 
 async function store(db: Database, projectId: string, { report, json, error, durationMs }: ParsedReport): Promise<void> {

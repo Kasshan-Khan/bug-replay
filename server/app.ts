@@ -1,5 +1,6 @@
 import { existsSync } from "node:fs";
 import { resolve } from "node:path";
+import { fileURLToPath } from "node:url";
 import cookie from "@fastify/cookie";
 import rateLimit from "@fastify/rate-limit";
 import serveStatic from "@fastify/static";
@@ -7,11 +8,13 @@ import Fastify, { type FastifyInstance } from "fastify";
 import type { Config } from "./config.ts";
 import type { Database } from "./database.ts";
 import { authRoutes } from "./routes/auth.ts";
+import { demoRoutes } from "./routes/demo.ts";
 import { ingestRoutes } from "./routes/ingest.ts";
 import { issueRoutes } from "./routes/issues.ts";
 import { projectRoutes } from "./routes/projects.ts";
 
-const DIST = resolve(import.meta.dirname, "../dist");
+// Written this way, Vercel notices that the server needs these files.
+const DIST = fileURLToPath(new URL("../dist/", import.meta.url));
 
 // The replay frame inherits this policy, so it has to allow images, fonts and styles from
 // the recorded sites.
@@ -36,6 +39,7 @@ export async function buildApp(options: { db: Database; config: Config; log?: bo
   // Only JSON, which a form on another site cannot send (CSRF).
   app.removeContentTypeParser("text/plain");
   app.decorateRequest("userId", "");
+  app.decorateRequest("isGuest", false);
 
   app.setErrorHandler((error: Error & { statusCode?: number }, request, reply) => {
     const statusCode = error.statusCode ?? 500;
@@ -50,8 +54,10 @@ export async function buildApp(options: { db: Database; config: Config; log?: bo
     await db.query("select 1");
     return { ok: true };
   });
+  app.get("/api/settings", async () => ({ demo: config.demo }));
   await app.register(ingestRoutes, { db, config });
   await app.register(authRoutes, { db, config });
+  if (config.demo) await app.register(demoRoutes, { db, config });
   await app.register(projectRoutes, { db });
   await app.register(issueRoutes, { db });
   await registerFiles(app);
@@ -68,10 +74,14 @@ async function registerFiles(app: FastifyInstance): Promise<void> {
       .sendFile("bug-replay.js", resolve(DIST, "recorder"), { maxAge: "5m" }),
   );
 
-  if (existsSync(resolve(dashboard, "index.html"))) {
+  for (const [folder, prefix] of [
+    ["dashboard/assets", "/assets/"],
+    ["shop/assets", "/shop/assets/"],
+  ] as const) {
+    if (!existsSync(resolve(DIST, folder))) continue;
     await app.register(serveStatic, {
-      root: resolve(dashboard, "assets"),
-      prefix: "/assets/",
+      root: resolve(DIST, folder),
+      prefix,
       decorateReply: false,
       immutable: true, // The file names contain a hash of the content.
       maxAge: "1y",
@@ -79,7 +89,8 @@ async function registerFiles(app: FastifyInstance): Promise<void> {
   }
 
   app.setNotFoundHandler((request, reply) => {
-    const isPage = request.method === "GET" && !request.url.startsWith("/api/") && !/\.\w+$/.test(request.url);
+    const { method, url } = request;
+    const isPage = /^(GET|HEAD)$/.test(method) && !url.startsWith("/api/") && !/\.\w+$/.test(url);
     if (!isPage || !existsSync(resolve(dashboard, "index.html"))) {
       return reply.code(404).send({ message: "Not found." });
     }
