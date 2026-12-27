@@ -1,0 +1,38 @@
+name: check
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        node: ['22.18', '26'] # The oldest that works, and the one Vercel uses.
+    services:
+      database: # The same as in docker-compose.yml.
+        image: postgres:18-alpine
+        env:
+          POSTGRES_USER: bug_replay
+          POSTGRES_PASSWORD: bug_replay
+          POSTGRES_DB: bug_replay
+        ports:
+          - 5434:5432
+        options: --health-cmd "pg_isready -U bug_replay" --health-interval 2s --health-retries 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: ${{ matrix.node }}
+          cache: npm
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm test
+      - run: npx playwright install --with-deps chromium
+      - run: npm run test:e2e
