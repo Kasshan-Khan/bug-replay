@@ -8,6 +8,7 @@ import { defineConfig } from "vite";
  */
 export default defineConfig(({ command }) => ({
   root: import.meta.dirname,
+  cacheDir: "../node_modules/.vite/shop",
   base: command === "build" ? "/shop/" : "/",
   // Not minified, to keep the stack trace readable. There is no source map support yet.
   build: { outDir: "../dist/shop", emptyOutDir: true, target: "es2022", minify: false },
