@@ -15,6 +15,8 @@ interface Frame {
 }
 
 const FRAMES_USED = 3;
+/** Matching takes four times as long for a line twice as long. Real lines are far shorter. */
+const MAX_LINE_LENGTH = 1_000;
 
 export function groupError(error: { message: string; stack?: string }, pageUrl: string): Grouping {
   // Browsers prefix uncaught errors, but not the same error in a rejected promise.
@@ -44,6 +46,7 @@ export function normalizeMessage(message: string): string {
 export function parseStack(stack: string): Frame[] {
   const frames: Frame[] = [];
   for (const line of stack.split("\n").slice(0, 50)) {
+    if (line.length > MAX_LINE_LENGTH) continue;
     // Chrome and Edge: "at fn (url:1:2)" or "at url:1:2". Firefox and Safari: "fn@url:1:2".
     const match =
       /^\s*at (?:async )?(?:(.*?) \()?([a-z][a-z-]*:\/\/.+?):\d+(?::\d+)?\)?$/.exec(line) ??

@@ -57,3 +57,9 @@ it("reads the frames of both stack formats and skips other lines", () => {
     { fn: "?", file: "/ff.js" },
   ]);
 });
+
+it("does not spend time on lines that are far too long to be real", () => {
+  const frame = "    at pay (https://shop.example/a.js:1:2)";
+  const hostile = `    at https://shop.example/${"-A".repeat(5_000)}!:1:2`;
+  expect(parseStack(`${hostile}\n${frame}`)).toEqual([{ fn: "pay", file: "/a.js" }]);
+});
