@@ -102,3 +102,18 @@ it("limits how many reports one address can send", async () => {
     await limited.close();
   }
 });
+
+it("cannot be tricked about the address behind a proxy", async () => {
+  const proxied = await startTestServer("proxied", { INGEST_LIMIT: "1", TRUST_PROXY: "true" });
+  try {
+    const { publicKey } = await createProject(await signUp(proxied.app));
+    // Proxies add the real address at the end of whatever the visitor sent.
+    const statusFor = async (forwarded: string) =>
+      (await send(proxied.app, publicKey, makeReport(), { "x-forwarded-for": forwarded })).statusCode;
+    expect(await statusFor("1.1.1.1, 203.0.113.7")).toBe(202);
+    expect(await statusFor("2.2.2.2, 203.0.113.7")).toBe(429);
+    expect(await statusFor("203.0.113.8")).toBe(202);
+  } finally {
+    await proxied.close();
+  }
+});

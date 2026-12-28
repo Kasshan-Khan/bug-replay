@@ -56,8 +56,8 @@ NODE_ENV=production DATABASE_URL=postgres://... npm start
 ```
 
 One process serves the API, the dashboard and the recorder script, and updates the database when it starts.
-Put it behind HTTPS, because sign-in cookies are only sent over secure connections. The other settings are
-in [.env.example](.env.example).
+Put it behind HTTPS, because sign-in cookies are only sent over secure connections. Behind a reverse proxy, also set
+`TRUST_PROXY=true`, or all visitors share one rate limit. The other settings are in [.env.example](.env.example).
 
 With `DEMO=true`, visitors can also try it without an account: they get a guest account for a day and the shop to
 break. Real accounts work as usual next to it.
