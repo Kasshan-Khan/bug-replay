@@ -8,8 +8,9 @@ import { parseReport, type ParsedReport } from "../parse-report.ts";
 
 const zip = promisify(gzip);
 
-/** Older recordings of the same bug are deleted. */
+/** Older recordings of the same bug are deleted, and so are the bugs of a project that have been quiet the longest. */
 export const RECORDINGS_PER_ISSUE = 20;
+export const ISSUES_PER_PROJECT = 1_000;
 const MAX_BODY_BYTES = 2 * 1024 * 1024;
 
 /** For each guest of the public demo. Far more than the shop needs. */
@@ -76,7 +77,7 @@ async function store(db: Database, projectId: string, { report, json, error, dur
   const work = transaction(db, async (client) => {
     // An upsert, because the same new bug often arrives many times at once. It also locks the
     // issue until commit, so the clean-up below cannot race.
-    const { rows } = await client.query<{ id: string }>(
+    const { rows } = await client.query<{ id: string; reportCount: number }>(
       `insert into issues (project_id, fingerprint, title, culprit)
        values ($1, $2, $3, $4)
        on conflict (project_id, fingerprint) do update set
@@ -86,10 +87,10 @@ async function store(db: Database, projectId: string, { report, json, error, dur
          -- A resolved bug that comes back was not fixed.
          reopened_at = case when issues.status = 'resolved' then now() else issues.reopened_at end,
          status = 'open'
-       returning id`,
+       returning id, report_count as "reportCount"`,
       [projectId, fingerprint, title, culprit],
     );
-    const issueId = rows[0]!.id;
+    const { id: issueId, reportCount } = rows[0]!;
 
     const inserted = await client.query(
       `insert into reports (id, issue_id, message, stack, url, user_agent, started_at, duration_ms, recording)
@@ -114,6 +115,13 @@ async function store(db: Database, projectId: string, { report, json, error, dur
          select id from reports where issue_id = $1 order by received_at desc, id desc offset $2
        )`,
       [issueId, RECORDINGS_PER_ISSUE],
+    );
+    if (reportCount > 1) return;
+    await client.query(
+      `delete from issues where id in (
+         select id from issues where project_id = $1 order by last_seen desc, id desc offset $2
+       )`,
+      [projectId, ISSUES_PER_PROJECT],
     );
   });
 

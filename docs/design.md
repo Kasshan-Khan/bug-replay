@@ -145,7 +145,8 @@ A test sends 60 reports at once and expects one issue with a count of 60.
 
 Recordings are kept in PostgreSQL, compressed, and sent to the dashboard in that form for the browser to
 unpack. Only the newest 20 per bug are kept, while the count includes all of them. This caps what one bad
-bug can cost. With many projects, a file store such as S3 would be cheaper. For now, one database is easier
+bug can cost. The key in the script tag is public, so someone could also invent endless different bugs. A project
+therefore keeps its 1,000 most recent ones. With many projects, a file store such as S3 would be cheaper. For now, one database is easier
 to run, and a report and its recording can never get out of step.
 
 Recordings show what real people did, so they should not be kept for longer than they are useful. Once a day, the

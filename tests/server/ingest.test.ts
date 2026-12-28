@@ -1,7 +1,7 @@
 import { gunzipSync } from "node:zlib";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { cleanUp } from "../../server/clean-up.ts";
-import { RECORDINGS_PER_ISSUE } from "../../server/routes/ingest.ts";
+import { ISSUES_PER_PROJECT, RECORDINGS_PER_ISSUE } from "../../server/routes/ingest.ts";
 import { createProject, makeReport, send, signUp, startTestServer, type TestServer } from "./support.ts";
 
 let server: TestServer;
@@ -48,6 +48,20 @@ describe("receiving reports", () => {
     for (const report of reports) await send(server.app, project.publicKey, report);
     const kept = (await issueDetails()).reports.map((report: { id: string }) => report.id);
     expect(kept).toEqual(reports.slice(3).reverse().map((report) => report.id));
+  });
+
+  it("makes room for a new bug by deleting the one that has been quiet the longest", async () => {
+    await server.db.query(
+      `insert into issues (project_id, fingerprint, title, culprit, last_seen)
+       select $1, n, 'Bug ' || n, '', now() - n * interval '1 minute' from generate_series(1, $2::int) as n`,
+      [project.id, ISSUES_PER_PROJECT],
+    );
+    await send(server.app, project.publicKey, makeReport());
+    const { rows } = await server.db.query(
+      "select count(*)::int as total, bool_or(title = 'Bug ' || $2::int) as oldest from issues where project_id = $1",
+      [project.id, ISSUES_PER_PROJECT],
+    );
+    expect(rows[0]).toEqual({ total: ISSUES_PER_PROJECT, oldest: false });
   });
 
   it("deletes recordings after some time, and bugs that have not been back since", async () => {
