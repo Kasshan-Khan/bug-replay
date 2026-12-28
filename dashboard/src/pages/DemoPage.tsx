@@ -46,7 +46,7 @@ export function DemoPage() {
       </p>
       <p>
         <small>
-          You do not need an account. Only you can see your recordings, and they are deleted after a day.{" "}
+          You do not need an account. Only you can see your recordings. They expire after a day and are then deleted.{" "}
           <a href={SOURCE}>Source code</a>
         </small>
       </p>

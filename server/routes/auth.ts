@@ -65,7 +65,6 @@ export async function signIn(
   { db, config, userId, days = 30 }: { db: Database; config: Config; userId: string; days?: number },
 ): Promise<void> {
   const token = randomBytes(32).toString("base64url");
-  await db.query("delete from sessions where expires_at < now()");
   await db.query("insert into sessions (token_hash, user_id, expires_at) values ($1, $2, now() + $3::interval)", [
     hashToken(token),
     userId,

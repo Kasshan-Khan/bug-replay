@@ -1,13 +1,15 @@
 export interface Config {
   databaseUrl: string;
-  /** Off on Vercel, which freezes the process between visits. Open connections would be dead when it wakes up. */
-  reuseConnections: boolean;
+  /** True on Vercel, which freezes the process between visits: open connections die, and timers do not run. */
+  serverless: boolean;
   port: number;
   production: boolean;
   /** Whose X-Forwarded-For header to believe. Rate limits need the visitor's address and not the proxy's. */
   trustProxy: boolean | string;
   /** Requests per minute and address. */
   limits: { ingest: number; auth: number };
+  /** How long recordings are kept. */
+  retentionDays: number;
   /** Visitors can try it with a guest account and a shop to break. */
   demo: boolean;
 }
@@ -23,13 +25,21 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
   const vercel = env.VERCEL === "1";
   const production = env.NODE_ENV === "production" || vercel;
   if (production && !env.DATABASE_URL) throw new Error("DATABASE_URL must be set in production.");
+
+  const number = (name: string, fallback: number) => {
+    const value = Number(env[name] || fallback);
+    if (!(value > 0)) throw new Error(`${name} must be a number above 0.`);
+    return value;
+  };
+
   return {
     databaseUrl: env.DATABASE_URL ?? DEVELOPMENT_DATABASE_URL,
-    reuseConnections: !vercel,
-    port: Number(env.PORT ?? 5182),
+    serverless: vercel,
+    port: number("PORT", 5182),
     production,
     trustProxy: vercel || (env.TRUST_PROXY === "true" && PRIVATE_NETWORK),
-    limits: { ingest: Number(env.INGEST_LIMIT ?? 60), auth: Number(env.AUTH_LIMIT ?? 10) },
+    limits: { ingest: number("INGEST_LIMIT", 60), auth: number("AUTH_LIMIT", 10) },
+    retentionDays: number("RETENTION_DAYS", 90),
     demo: env.DEMO === "true",
   };
 }

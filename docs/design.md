@@ -148,6 +148,11 @@ unpack. Only the newest 20 per bug are kept, while the count includes all of the
 bug can cost. With many projects, a file store such as S3 would be cheaper. For now, one database is easier
 to run, and a report and its recording can never get out of step.
 
+Recordings show what real people did, so they should not be kept for longer than they are useful. Once a day, the
+server deletes those older than 90 days, bugs that have not been back since, and expired sessions and guests. On
+Vercel, where nothing runs between visits, a cron job asks for this by opening `/api/clean-up`. Anyone else may do
+the same, because it only deletes what has expired anyway.
+
 ## The issue list
 
 "Skip the first 2,500 rows" makes the database read and discard them, so later pages get slower. Each page
@@ -174,7 +179,7 @@ See [issues.ts](../server/routes/issues.ts).
 Visitors should be able to try everything without signing up. One shared demo account would be simple, but every
 visitor would see the recordings of all others, and anyone could fill them with junk. So each visitor gets a guest
 account of their own with one click. It is a normal account in the same database, only without an email address or
-password, and it is deleted after a day together with its recordings.
+password. It expires after a day and is then deleted together with its recordings.
 
 Anyone can create guests, so they have limits that real accounts do not have: 50 guests, 30 reports for each and
 100 kB per report. Even if someone uses all of that up, it is 150 MB, about a third of a small free database. The

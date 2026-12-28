@@ -5,6 +5,7 @@ import cookie from "@fastify/cookie";
 import rateLimit from "@fastify/rate-limit";
 import serveStatic from "@fastify/static";
 import Fastify, { type FastifyInstance } from "fastify";
+import { cleanUp } from "./clean-up.ts";
 import type { Config } from "./config.ts";
 import type { Database } from "./database.ts";
 import { authRoutes } from "./routes/auth.ts";
@@ -55,6 +56,15 @@ export async function buildApp(options: { db: Database; config: Config; log?: bo
     return { ok: true };
   });
   app.get("/api/settings", async () => ({ demo: config.demo }));
+  // For the cron job in vercel.json. It only deletes what has expired, so it does not matter who calls it.
+  app.get(
+    "/api/clean-up",
+    { config: { rateLimit: { max: config.limits.auth, timeWindow: "1 minute" } } },
+    async (_request, reply) => {
+      await cleanUp(db, config);
+      return reply.code(204).send();
+    },
+  );
   await app.register(ingestRoutes, { db, config });
   await app.register(authRoutes, { db, config });
   if (config.demo) await app.register(demoRoutes, { db, config });

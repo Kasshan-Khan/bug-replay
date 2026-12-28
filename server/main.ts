@@ -1,9 +1,12 @@
 import { buildApp } from "./app.ts";
+import { cleanUp } from "./clean-up.ts";
 import { loadConfig } from "./config.ts";
 import { connect, migrate } from "./database.ts";
 
+const DAY_MS = 24 * 60 * 60 * 1000;
+
 const config = loadConfig();
-const db = connect(config.databaseUrl, { reuse: config.reuseConnections });
+const db = connect(config.databaseUrl, { reuse: !config.serverless });
 
 try {
   const applied = await migrate(db);
@@ -12,6 +15,13 @@ try {
   console.error(`Could not set up the database: ${error instanceof Error ? error.message || error.name : error}`);
   if (!config.production) console.error("Is it running? Start it with `npm run db`.");
   process.exit(1);
+}
+
+// On Vercel, the cron job in vercel.json does this.
+if (!config.serverless) {
+  const tidy = () => cleanUp(db, config).catch((error) => console.error("Could not delete expired data:", error));
+  await tidy();
+  setInterval(tidy, DAY_MS).unref();
 }
 
 const app = await buildApp({ db, config, log: config.production });

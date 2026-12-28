@@ -1,5 +1,6 @@
 import { gunzipSync } from "node:zlib";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { cleanUp } from "../../server/clean-up.ts";
 import { RECORDINGS_PER_ISSUE } from "../../server/routes/ingest.ts";
 import { createProject, makeReport, send, signUp, startTestServer, type TestServer } from "./support.ts";
 
@@ -47,6 +48,20 @@ describe("receiving reports", () => {
     for (const report of reports) await send(server.app, project.publicKey, report);
     const kept = (await issueDetails()).reports.map((report: { id: string }) => report.id);
     expect(kept).toEqual(reports.slice(3).reverse().map((report) => report.id));
+  });
+
+  it("deletes recordings after some time, and bugs that have not been back since", async () => {
+    const [old, quiet, recent] = [makeReport("Rare"), makeReport("Fixed"), makeReport("Rare")];
+    for (const report of [old, quiet]) await send(server.app, project.publicKey, report);
+    await server.db.query("update reports set received_at = now() - interval '31 days' where id = any($1)", [[old.id, quiet.id]]);
+    await server.db.query("update issues set last_seen = now() - interval '31 days' where project_id = $1", [project.id]);
+    await send(server.app, project.publicKey, recent);
+
+    await cleanUp(server.db, { retentionDays: 32 });
+    expect(await issues()).toHaveLength(2);
+    await cleanUp(server.db, { retentionDays: 30 });
+    expect(await issues()).toMatchObject([{ title: "Rare", reportCount: 2 }]);
+    expect((await issueDetails()).reports).toMatchObject([{ id: recent.id }]);
   });
 
   it("counts a report once, however often it arrives", async () => {

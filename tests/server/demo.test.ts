@@ -49,7 +49,7 @@ describe("the public demo", () => {
       "update users set expires_at = now() where id = (select owner_id from projects where public_key = $1)",
       [guest.project.publicKey],
     );
-    await newGuest();
+    expect((await server.app.inject({ method: "GET", url: "/api/clean-up" })).statusCode).toBe(204);
     expect(await stored()).toBe(0);
     expect((await guest.request("GET", "/api/me")).statusCode).toBe(401);
   });
