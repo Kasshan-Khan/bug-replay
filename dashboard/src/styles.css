@@ -36,6 +36,7 @@ pre { margin: 0; padding: 12px; font: 13px/1.6 var(--mono); white-space: pre-wra
 .top .brand { color: var(--ink); font-weight: 700; }
 .top select { max-width: 220px; }
 .account { margin-left: auto; color: var(--soft); }
+.notice { padding: 8px 24px; background: #fff3dc; border-bottom: 1px solid #ecd3a0; }
 
 .narrow { width: min(400px, 100% - 48px); margin: 12vh auto; display: grid; gap: 16px; }
 .narrow.wide { width: min(680px, 100% - 48px); margin: 40px auto; gap: 40px; }

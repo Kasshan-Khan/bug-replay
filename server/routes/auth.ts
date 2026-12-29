@@ -4,6 +4,7 @@ import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import type { Config } from "../config.ts";
 import type { Database } from "../database.ts";
 import { hashPassword, verifyPassword } from "../passwords.ts";
+import { readStorage } from "../storage.ts";
 
 declare module "fastify" {
   interface FastifyRequest {
@@ -85,6 +86,10 @@ export async function authRoutes(app: FastifyInstance, { db, config }: { db: Dat
     const { rows } = await db.query<{ email: string | null }>("select email from users where id = $1", [request.userId]);
     return { email: rows[0]!.email };
   });
+
+  app.get("/api/storage", { preHandler: requireUser(db) }, (request) =>
+    readStorage(db, config, { id: request.userId, isGuest: request.isGuest }),
+  );
 
   const limited = { rateLimit: { max: config.limits.auth, timeWindow: "1 minute" } };
   // Compared against for unknown emails, so that timing does not reveal who has an account.

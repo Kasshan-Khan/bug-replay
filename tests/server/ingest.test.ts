@@ -1,7 +1,9 @@
+import { randomBytes } from "node:crypto";
 import { gunzipSync } from "node:zlib";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { cleanUp } from "../../server/clean-up.ts";
 import { ISSUES_PER_PROJECT, RECORDINGS_PER_ISSUE } from "../../server/routes/ingest.ts";
+import type { SnapshotEvent } from "../../src/shared/events.ts";
 import { createProject, makeReport, send, signUp, startTestServer, type TestServer } from "./support.ts";
 
 let server: TestServer;
@@ -129,6 +131,54 @@ it("limits how many reports one address can send", async () => {
     expect(codes).toEqual([202, 202, 202, 429, 429]);
   } finally {
     await limited.close();
+  }
+});
+
+/** Takes up about 150 kB, because random data does not compress. */
+function makeLargeReport() {
+  const [snapshot, click, error] = makeReport().events;
+  const attrs = { text: randomBytes(150_000).toString("base64") };
+  const root = { k: "el" as const, id: 1, tag: "html", attrs, children: [] };
+  return makeReport(undefined, { events: [{ ...snapshot, root } as SnapshotEvent, click!, error!] });
+}
+
+it("limits what one account can store, but not the others", async () => {
+  const small = await startTestServer("account_storage", { ACCOUNT_MB: "0.5" });
+  try {
+    const [ada, bob] = [await signUp(small.app), await signUp(small.app)];
+    const projects = [await createProject(ada, "First"), await createProject(ada, "Second")];
+    // At the same moment and to two projects, neither of which may be a way around the limit.
+    const answers = await Promise.all(
+      Array.from({ length: 8 }, (_, i) => send(small.app, projects[i % 2]!.publicKey, makeLargeReport())),
+    );
+    expect(answers.map(({ statusCode }) => statusCode).sort()).toEqual([202, 202, 202, 403, 403, 403, 403, 403]);
+    expect(answers.find(({ statusCode }) => statusCode === 403)!.json().message).toMatch(/account is full/);
+
+    const { used, limit, serverFull } = (await ada.request("GET", "/api/storage")).json();
+    expect(limit).toBe(500_000);
+    expect(used / limit).toBeGreaterThan(0.8);
+    expect(serverFull).toBe(false);
+    expect((await bob.request("GET", "/api/storage")).json().used).toBe(0);
+    expect((await send(small.app, (await createProject(bob)).publicKey, makeLargeReport())).statusCode).toBe(202);
+
+    await ada.request("DELETE", `/api/projects/${projects[0]!.id}`);
+    expect((await send(small.app, projects[1]!.publicKey, makeLargeReport())).statusCode).toBe(202);
+  } finally {
+    await small.close();
+  }
+});
+
+it("only stops recording when the database is full, so that nobody is locked out", async () => {
+  const full = await startTestServer("total_storage", { STORAGE_MB: "0.1" });
+  try {
+    const user = await signUp(full.app);
+    const { publicKey } = await createProject(user);
+    expect((await send(full.app, publicKey, makeLargeReport())).statusCode).toBe(202);
+    expect((await send(full.app, publicKey, makeReport())).statusCode).toBe(503); // The recorder tries again later.
+    expect((await user.request("GET", "/api/storage")).json().serverFull).toBe(true);
+    expect((await (await signUp(full.app)).request("GET", "/api/projects")).statusCode).toBe(200);
+  } finally {
+    await full.close();
   }
 });
 

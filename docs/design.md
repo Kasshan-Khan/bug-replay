@@ -137,7 +137,7 @@ See [fingerprint.ts](../server/fingerprint.ts).
 A new bug in a popular page arrives many times at once. "Look for the issue, create it if missing" would let
 two requests both find nothing and create it twice. `insert ... on conflict do update` makes it one step in
 the database. It also locks that issue's row until the transaction ends, so counting, reopening and deleting
-old recordings cannot interfere with each other. Reports for *different* bugs do not wait for each other.
+old recordings cannot interfere with each other. Reports for *different accounts* do not wait for each other.
 
 A test sends 60 reports at once and expects one issue with a count of 60.
 
@@ -146,8 +146,15 @@ A test sends 60 reports at once and expects one issue with a count of 60.
 Recordings are kept in PostgreSQL, compressed, and sent to the dashboard in that form for the browser to
 unpack. Only the newest 20 per bug are kept, while the count includes all of them. This caps what one bad
 bug can cost. The key in the script tag is public, so someone could also invent endless different bugs. A project
-therefore keeps its 1,000 most recent ones. With many projects, a file store such as S3 would be cheaper. For now, one database is easier
-to run, and a report and its recording can never get out of step.
+therefore keeps its 1,000 most recent ones. With many projects, a file store such as S3 would be cheaper. For now,
+one database is easier to run, and a report and its recording can never get out of step.
+
+Anyone can sign up, so an account has 50 MB, and all accounts together have 350 MB. The first limit keeps one user from
+taking the space of the others. The second keeps the database from filling up, because then nobody could even sign in.
+Past either limit only recording stops, and the dashboard says so. To keep reports that arrive together from slipping
+in under the limit, those of the same account wait for each other for the few milliseconds it takes to store one.
+
+See [storage.ts](../server/storage.ts).
 
 Recordings show what real people did, so they should not be kept for longer than they are useful. Once a day, the
 server deletes those older than 90 days, bugs that have not been back since, and expired sessions and guests. On

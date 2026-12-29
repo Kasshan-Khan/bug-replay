@@ -62,6 +62,9 @@ Put it behind HTTPS, because sign-in cookies are only sent over secure connectio
 start it with `SIGNUP=false`, or anyone who finds the address can sign up. Behind a reverse proxy, also set
 `TRUST_PROXY=true`, or all visitors share one rate limit. The other settings are in [.env.example](.env.example).
 
+An account can store 50 MB of recordings, and all accounts together 350 MB, which fits a free database. If yours is
+larger, raise `ACCOUNT_MB` and `STORAGE_MB`.
+
 With `DEMO=true`, visitors can also try it without an account: they get a guest account for a day and the shop to
 break. Real accounts work as usual next to it.
 

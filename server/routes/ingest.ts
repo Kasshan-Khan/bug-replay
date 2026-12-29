@@ -5,6 +5,7 @@ import type { Config } from "../config.ts";
 import { transaction, type Database, type Queryable } from "../database.ts";
 import { groupError } from "../fingerprint.ts";
 import { parseReport, type ParsedReport } from "../parse-report.ts";
+import { AccountFull, reserveStorage } from "../storage.ts";
 
 const zip = promisify(gzip);
 
@@ -15,7 +16,6 @@ const MAX_BODY_BYTES = 2 * 1024 * 1024;
 
 /** For each guest of the public demo. The shop needs a few kilobytes, a large website may need several hundred. */
 const GUEST_MAX_REPORTS = 30;
-const GUEST_MAX_BYTES = 3_000_000;
 const GUEST_MAX_BODY_BYTES = 1_000_000;
 
 export async function ingestRoutes(app: FastifyInstance, { db, config }: { db: Database; config: Config }) {
@@ -34,8 +34,9 @@ export async function ingestRoutes(app: FastifyInstance, { db, config }: { db: D
       config: { rateLimit: { max: config.limits.ingest, timeWindow: "1 minute" } },
     },
     async (request, reply) => {
-      const { rows } = await db.query<{ id: string; allowed_origins: string[]; is_guest: boolean }>(
-        `select projects.id, allowed_origins, users.expires_at is not null as is_guest
+      const { rows } = await db.query<Project>(
+        `select projects.id, allowed_origins as "allowedOrigins", owner_id as "ownerId",
+           users.expires_at is not null as "isGuest"
          from projects join users on users.id = owner_id where public_key = $1`,
         [request.params.key],
       );
@@ -43,33 +44,41 @@ export async function ingestRoutes(app: FastifyInstance, { db, config }: { db: D
       if (!project) return reply.code(404).send({ message: "There is no project with this key." });
 
       // Only stops other websites. Anything but a browser can fake this header.
-      const allowed = project.allowed_origins;
+      const allowed = project.allowedOrigins;
       if (allowed.length && !allowed.includes(request.headers.origin ?? "")) {
         return reply.code(403).send({ message: "This website is not allowed to report to this project." });
       }
 
       const body = Buffer.isBuffer(request.body) ? request.body : Buffer.alloc(0);
-      if (project.is_guest && body.length > GUEST_MAX_BODY_BYTES) {
+      if (project.isGuest && body.length > GUEST_MAX_BODY_BYTES) {
         return reply.code(413).send({ message: "This page is too large for the demo." });
       }
       const parsed = await parseReport(body);
-      await store(db, project.id, parsed, project.is_guest);
+      await store(db, config, project, parsed);
       return reply.code(202).send({ id: parsed.report.id });
     },
   );
 }
 
+interface Project {
+  id: string;
+  allowedOrigins: string[];
+  ownerId: string;
+  isGuest: boolean;
+}
+
 async function store(
   db: Database,
-  projectId: string,
+  config: Config,
+  { id: projectId, ownerId, isGuest }: Project,
   { report, json, error, durationMs }: ParsedReport,
-  isGuest: boolean,
 ): Promise<void> {
   const { fingerprint, title, culprit } = groupError(error, report.url);
   const recording = await zip(json);
 
   const work = transaction(db, async (client) => {
-    if (isGuest) await checkGuestLimits(client, projectId, recording.length);
+    await reserveStorage(client, config, { id: ownerId, isGuest }, { recording, stack: error.stack });
+    if (isGuest && (await countReports(client, projectId)) >= GUEST_MAX_REPORTS) throw new AccountFull();
 
     // An upsert, because the same new bug often arrives many times at once. It also locks the
     // issue until commit, so the clean-up below cannot race.
@@ -127,22 +136,12 @@ async function store(
   });
 }
 
-/** The lock makes reports of one guest wait for each other. Arriving together, they could all slip in under the limit. */
-async function checkGuestLimits(client: Queryable, projectId: string, bytes: number): Promise<void> {
-  await client.query("select 1 from projects where id = $1 for update", [projectId]);
-  const { rows } = await client.query<{ reports: number; bytes: number }>(
-    `select (select coalesce(sum(report_count), 0)::int from issues where project_id = $1) as reports,
-       (select coalesce(sum(octet_length(recording)), 0)::int
-        from reports join issues on issues.id = issue_id where project_id = $1) as bytes`,
+async function countReports(client: Queryable, projectId: string): Promise<number> {
+  const { rows } = await client.query<{ total: number }>(
+    "select coalesce(sum(report_count), 0)::int as total from issues where project_id = $1",
     [projectId],
   );
-  const stored = rows[0]!;
-  if (stored.reports >= GUEST_MAX_REPORTS || stored.bytes + bytes > GUEST_MAX_BYTES) throw new ProjectFull();
-}
-
-class ProjectFull extends Error {
-  readonly statusCode = 403;
-  override message = "This demo project is full. Delete an issue to make room.";
+  return rows[0]!.total;
 }
 
 class DuplicateReport extends Error {}

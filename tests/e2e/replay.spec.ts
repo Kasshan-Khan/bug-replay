@@ -141,6 +141,18 @@ test("a user can delete an issue and a project, but not by accident", async ({ p
   await expect(page.getByRole("heading", { name: "New project" })).toBeVisible();
 });
 
+test("warns before the storage of an account is full", async ({ page }) => {
+  await newProject(page);
+  let used = 39_000_000;
+  await page.route("**/api/storage", (route) => route.fulfill({ json: { used, limit: 50_000_000, serverFull: false } }));
+  await page.goto("/");
+  await expect(page.getByRole("heading", { name: "Issues" })).toBeVisible();
+  await expect(page.getByText(/Your storage is/)).toHaveCount(0);
+  used = 46_000_000;
+  await page.reload();
+  await expect(page.getByText(/Your storage is 92% full/)).toBeVisible();
+});
+
 test("a report never contains what the user typed into unapproved fields", async ({ page }) => {
   const project = await newProject(page);
   await breakTheShop(page, project.shop);

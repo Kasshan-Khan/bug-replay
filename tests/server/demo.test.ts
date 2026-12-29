@@ -93,7 +93,7 @@ describe("the public demo", () => {
     expect(accepted).toBeGreaterThanOrEqual(4);
     expect(accepted).toBeLessThanOrEqual(6);
     const refused = responses.find(({ statusCode }) => statusCode !== 202)!;
-    expect(refused.json()).toEqual({ message: "This demo project is full. Delete an issue to make room." });
+    expect(refused.json()).toEqual({ message: "This account is full. Delete an issue to make room." });
 
     const { issues } = (await request("GET", `/api/projects/${project.id}/issues`)).json();
     await request("DELETE", `/api/issues/${issues[0].id}`);

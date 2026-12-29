@@ -8,6 +8,8 @@ export interface Config {
   trustProxy: boolean | string;
   /** Requests per minute and address. */
   limits: { ingest: number; auth: number };
+  /** Megabytes for the recordings of one account, and of all accounts together. */
+  storage: { accountMb: number; totalMb: number };
   /** How long recordings are kept. */
   retentionDays: number;
   /** Whether strangers can create an account. */
@@ -41,6 +43,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     production,
     trustProxy: vercel || (env.TRUST_PROXY === "true" && PRIVATE_NETWORK),
     limits: { ingest: number("INGEST_LIMIT", 60), auth: number("AUTH_LIMIT", 10) },
+    storage: { accountMb: number("ACCOUNT_MB", 50), totalMb: number("STORAGE_MB", 350) },
     retentionDays: number("RETENTION_DAYS", 90),
     signup: env.SIGNUP !== "false",
     demo: env.DEMO === "true",
