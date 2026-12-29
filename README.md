@@ -72,8 +72,10 @@ break. Real accounts work as usual next to it.
 
 1. Import the repository. The first deployment has no database yet, so its pages show an error.
 2. In the project's Storage tab, create a Neon database and connect it. This sets `DATABASE_URL`.
-3. Add the environment variable `DEMO` with the value `true` if you want the demo, and deploy again.
-4. Create your account, add `SIGNUP` with the value `false`, and deploy once more.
+3. Deploy again, open the site and create your account.
+
+The demo is on there from the start. The environment variable `DEMO` with the value `false` turns it off, and `SIGNUP`
+with the value `false` keeps others from creating accounts.
 
 ## Tests
 

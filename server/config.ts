@@ -14,7 +14,7 @@ export interface Config {
   retentionDays: number;
   /** Whether strangers can create an account. */
   signup: boolean;
-  /** Visitors can try it with a guest account and a shop to break. */
+  /** Visitors can try it with a guest account and a shop to break. On by default on Vercel. */
   demo: boolean;
 }
 
@@ -46,6 +46,6 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     storage: { accountMb: number("ACCOUNT_MB", 50), totalMb: number("STORAGE_MB", 350) },
     retentionDays: number("RETENTION_DAYS", 90),
     signup: env.SIGNUP !== "false",
-    demo: env.DEMO === "true",
+    demo: env.DEMO ? env.DEMO === "true" : vercel,
   };
 }

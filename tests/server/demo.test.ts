@@ -2,6 +2,7 @@ import { randomBytes } from "node:crypto";
 import { gzipSync } from "node:zlib";
 import type { InjectOptions } from "fastify";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { loadConfig } from "../../server/config.ts";
 import { MAX_GUESTS } from "../../server/routes/demo.ts";
 import { createProject, makeReport, send, signUp, startTestServer, type TestServer } from "./support.ts";
 
@@ -128,6 +129,16 @@ describe("the public demo", () => {
     expect(response.statusCode).toBe(302);
     expect(response.headers.location).toBe("/demo");
   });
+});
+
+it("is on by default on Vercel only", () => {
+  const demo = (env: NodeJS.ProcessEnv) => loadConfig({ DATABASE_URL: "postgres://localhost/x", ...env }).demo;
+  expect([demo({ VERCEL: "1" }), demo({ VERCEL: "1", DEMO: "false" }), demo({ DEMO: "true" }), demo({})]).toEqual([
+    true,
+    false,
+    true,
+    false,
+  ]);
 });
 
 it("is off by default", async () => {
