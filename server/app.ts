@@ -55,7 +55,7 @@ export async function buildApp(options: { db: Database; config: Config; log?: bo
     await db.query("select 1");
     return { ok: true };
   });
-  app.get("/api/settings", async () => ({ demo: config.demo }));
+  app.get("/api/settings", async () => ({ demo: config.demo, signup: config.signup }));
   // For the cron job in vercel.json. It only deletes what has expired, so it does not matter who calls it.
   app.get(
     "/api/clean-up",

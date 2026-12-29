@@ -132,7 +132,7 @@ describe("the public demo", () => {
 
 it("is off by default", async () => {
   const normal = await startTestServer("no_demo");
-  expect((await normal.app.inject({ method: "GET", url: "/api/settings" })).json()).toEqual({ demo: false });
+  expect((await normal.app.inject({ method: "GET", url: "/api/settings" })).json()).toEqual({ demo: false, signup: true });
   expect((await normal.app.inject({ method: "POST", url: "/api/demo" })).statusCode).toBe(404);
   await signUp(normal.app);
   await normal.close();

@@ -68,7 +68,10 @@ export async function api<T>(path: string, method = "GET", body?: unknown): Prom
   return data as T;
 }
 
-export const settings = await api<{ demo: boolean }>("/settings").catch(() => ({ demo: false }));
+export const settings = await api<{ demo: boolean; signup: boolean }>("/settings").catch(() => ({
+  demo: false,
+  signup: false,
+}));
 
 /** Without a session, redirects to the sign-in page, or from the front page to the demo if there is one. */
 export function signedIn<A extends { request: Request }, T>(load: (args: A) => Promise<T>): (args: A) => Promise<T> {

@@ -90,20 +90,22 @@ export async function authRoutes(app: FastifyInstance, { db, config }: { db: Dat
   // Compared against for unknown emails, so that timing does not reveal who has an account.
   const nobody = await hashPassword(randomBytes(16).toString("hex"));
 
-  app.post<{ Body: Credentials }>(
-    "/api/auth/signup",
-    { schema: { body: credentials }, config: limited },
-    async (request, reply) => {
-      const email = request.body.email.trim().toLowerCase();
-      const { rows } = await db.query<{ id: string }>(
-        "insert into users (email, password_hash) values ($1, $2) on conflict (email) do nothing returning id",
-        [email, await hashPassword(request.body.password)],
-      );
-      if (!rows[0]) return reply.code(409).send({ message: "There is already an account with this email address." });
-      await signIn(reply, { db, config, userId: rows[0].id });
-      return reply.code(201).send({ email });
-    },
-  );
+  if (config.signup) {
+    app.post<{ Body: Credentials }>(
+      "/api/auth/signup",
+      { schema: { body: credentials }, config: limited },
+      async (request, reply) => {
+        const email = request.body.email.trim().toLowerCase();
+        const { rows } = await db.query<{ id: string }>(
+          "insert into users (email, password_hash) values ($1, $2) on conflict (email) do nothing returning id",
+          [email, await hashPassword(request.body.password)],
+        );
+        if (!rows[0]) return reply.code(409).send({ message: "There is already an account with this email address." });
+        await signIn(reply, { db, config, userId: rows[0].id });
+        return reply.code(201).send({ email });
+      },
+    );
+  }
 
   app.post<{ Body: Credentials }>(
     "/api/auth/login",

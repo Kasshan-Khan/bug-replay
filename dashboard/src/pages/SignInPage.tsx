@@ -56,10 +56,12 @@ export function SignInPage({ mode }: { mode: "login" | "signup" }) {
           {isNew ? "Create account" : "Sign in"}
         </button>
       </Form>
-      <p>
-        {isNew ? "Already have an account? " : "New here? "}
-        <Link to={(isNew ? "/login" : "/signup") + query}>{isNew ? "Sign in" : "Create an account"}</Link>
-      </p>
+      {settings.signup && (
+        <p>
+          {isNew ? "Already have an account? " : "New here? "}
+          <Link to={(isNew ? "/login" : "/signup") + query}>{isNew ? "Sign in" : "Create an account"}</Link>
+        </p>
+      )}
       {settings.demo && (
         <p>
           Just looking? <Link to="/demo">Try the demo</Link>

@@ -14,6 +14,7 @@ import { SignInPage, signInAction, signOutAction, signUpAction } from "./pages/S
 import "../../src/player/player.css";
 import "./styles.css";
 
+const signUpRoute = { path: "/signup", element: <SignInPage key="signup" mode="signup" />, action: signUpAction };
 const demoRoute = { path: "/demo", element: <DemoPage />, action: startDemoAction };
 
 const router = createBrowserRouter([
@@ -22,7 +23,7 @@ const router = createBrowserRouter([
     hydrateFallbackElement: <></>,
     children: [
       { path: "/login", element: <SignInPage key="login" mode="login" />, action: signInAction },
-      { path: "/signup", element: <SignInPage key="signup" mode="signup" />, action: signUpAction },
+      ...(settings.signup ? [signUpRoute] : []),
       ...(settings.demo ? [demoRoute] : []),
       { path: "/logout", action: signOutAction },
       {

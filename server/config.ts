@@ -10,6 +10,8 @@ export interface Config {
   limits: { ingest: number; auth: number };
   /** How long recordings are kept. */
   retentionDays: number;
+  /** Whether strangers can create an account. */
+  signup: boolean;
   /** Visitors can try it with a guest account and a shop to break. */
   demo: boolean;
 }
@@ -40,6 +42,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     trustProxy: vercel || (env.TRUST_PROXY === "true" && PRIVATE_NETWORK),
     limits: { ingest: number("INGEST_LIMIT", 60), auth: number("AUTH_LIMIT", 10) },
     retentionDays: number("RETENTION_DAYS", 90),
+    signup: env.SIGNUP !== "false",
     demo: env.DEMO === "true",
   };
 }

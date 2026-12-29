@@ -108,6 +108,20 @@ it("deletes an issue or a project for good, but only for its owner", async () =>
   expect(await recordings()).toEqual([]);
   expect((await send(server.app, project.publicKey, makeReport())).statusCode).toBe(404);
 });
+
+it("can close sign-up without locking out those who have an account", async () => {
+  const closed = await startTestServer("closed", { SIGNUP: "false" });
+  try {
+    const payload = { email: "ada@example.test", password: "correct horse battery" };
+    const status = async (action: string) =>
+      (await closed.app.inject({ method: "POST", url: `/api/auth/${action}`, payload })).statusCode;
+    expect((await closed.app.inject({ method: "GET", url: "/api/settings" })).json()).toEqual({ demo: false, signup: false });
+    expect(await status("signup")).toBe(404);
+    expect(await status("login")).toBe(401);
+  } finally {
+    await closed.close();
+  }
+});
 it("pages through issues without gaps or repeats, even when a bug happens again in between", async () => {
   const user = await signUp(server.app);
   const project = await createProject(user);

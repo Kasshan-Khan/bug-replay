@@ -58,7 +58,8 @@ NODE_ENV=production DATABASE_URL=postgres://... npm start
 ```
 
 One process serves the API, the dashboard and the recorder script, and updates the database when it starts.
-Put it behind HTTPS, because sign-in cookies are only sent over secure connections. Behind a reverse proxy, also set
+Put it behind HTTPS, because sign-in cookies are only sent over secure connections. Create your account, then
+start it with `SIGNUP=false`, or anyone who finds the address can sign up. Behind a reverse proxy, also set
 `TRUST_PROXY=true`, or all visitors share one rate limit. The other settings are in [.env.example](.env.example).
 
 With `DEMO=true`, visitors can also try it without an account: they get a guest account for a day and the shop to
@@ -69,6 +70,7 @@ break. Real accounts work as usual next to it.
 1. Import the repository. The first deployment has no database yet, so its pages show an error.
 2. In the project's Storage tab, create a Neon database and connect it. This sets `DATABASE_URL`.
 3. Add the environment variable `DEMO` with the value `true` if you want the demo, and deploy again.
+4. Create your account, add `SIGNUP` with the value `false`, and deploy once more.
 
 ## Tests
 
