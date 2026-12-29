@@ -1,6 +1,6 @@
 # Bug Replay
 
-See what a user saw before your website broke.
+See what a user saw before your website broke. **[Try it live](https://bug-replay-six.vercel.app)**, no account needed.
 
 Add one script tag to a website. When a JavaScript error happens there, Bug Replay sends a recording of the
 run-up: every click, every change on the page and the stack trace. The dashboard groups the reports by bug
@@ -12,7 +12,7 @@ from that, so a recording is small and the text in it stays sharp.
 **Built with** TypeScript, Node.js (Fastify), PostgreSQL and React. The recorder has no dependencies and is
 about 6 kB when compressed.
 
-## Try it
+## Run it yourself
 
 You need Node.js 22.18 or newer, and PostgreSQL or Docker.
 
