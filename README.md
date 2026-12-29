@@ -98,7 +98,9 @@ The first run of the browser tests needs `npx playwright install chromium`.
 ## Known limits
 
 - Shadow DOM, iframes, canvas and video content are not recorded.
-- Images and fonts load from the original site, so they are missing if it has removed them.
+- Images and fonts load from the original site. They are missing if it has removed them, and fonts also if it does not
+  share them with other sites.
 - CSS rules that a script adds are recorded, but not when it edits a rule in place.
 - Hover effects are not replayed.
 - Stack traces of minified code are shown as they are. There is no source map support yet.
+- There is no "forgot password" and no email of any kind.
