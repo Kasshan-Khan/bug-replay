@@ -182,10 +182,14 @@ visitor would see the recordings of all others, and anyone could fill them with 
 account of their own with one click. It is a normal account in the same database, only without an email address or
 password. It expires after a day and is then deleted together with its recordings.
 
-Anyone can create guests, so they have limits that real accounts do not have: 50 guests, 30 reports for each and
-100 kB per report. Even if someone uses all of that up, it is 150 MB, about a third of a small free database. The
-rest is left to the real accounts. When guest 51 arrives, the oldest one is deleted. A new visitor always gets in, at
-the price that a flood of guests could push out others.
+Anyone can create guests, so they have limits that real accounts do not have: 50 guests, and 30 reports or 3 MB for
+each. Even if someone uses all of that up, it is 150 MB, about a third of a small free database. The rest is left to
+the real accounts. When guest 51 arrives, the oldest one is deleted. A new visitor always gets in, at the price that
+a flood of guests could push out others.
+
+The first version allowed 100 kB per report. That was plenty for the shop, but not for other websites: a page of
+documentation came to 102 kB, and its reports were refused. A report may now take 1 MB, and the total is what counts.
+Reports of the same guest wait for each other while it is checked, or several arriving together would all still fit.
 
 See [demo.ts](../server/routes/demo.ts).
 

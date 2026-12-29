@@ -1,3 +1,5 @@
+import { randomBytes } from "node:crypto";
+import { gzipSync } from "node:zlib";
 import type { InjectOptions } from "fastify";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { MAX_GUESTS } from "../../server/routes/demo.ts";
@@ -69,7 +71,7 @@ describe("the public demo", () => {
   it("limits what one guest can store", async () => {
     const { project, request } = await newGuest();
     expect((await request("POST", "/api/projects", { name: "Second" })).statusCode).toBe(403);
-    expect((await send(server.app, project.publicKey, Buffer.alloc(100_001, " "))).statusCode).toBe(413);
+    expect((await send(server.app, project.publicKey, Buffer.alloc(1_000_001, " "))).statusCode).toBe(413);
     for (let i = 0; i < 30; i++) {
       const report = makeReport(`Error in ${"abcdefghijklmnopqrstuvwxyz1234"[i]}`);
       expect((await send(server.app, project.publicKey, report)).statusCode).toBe(202);
@@ -77,10 +79,26 @@ describe("the public demo", () => {
     expect((await send(server.app, project.publicKey, makeReport())).statusCode).toBe(403);
   });
 
+  it("has room for a few large websites, even when their reports arrive together", async () => {
+    const { project } = await newGuest();
+    const sendLarge = () => {
+      const [snapshot, , error] = makeReport().events;
+      const text = randomBytes(450_000).toString("hex"); // Compresses to about 500 kB.
+      const large = { ...snapshot, root: { k: "el", id: 1, tag: "html", attrs: { text }, children: [] } };
+      return send(server.app, project.publicKey, gzipSync(JSON.stringify({ ...makeReport(), events: [large, error] })));
+    };
+    const responses = await Promise.all(Array.from({ length: 8 }, sendLarge));
+    const accepted = responses.filter(({ statusCode }) => statusCode === 202).length;
+    expect(accepted).toBeGreaterThanOrEqual(4);
+    expect(accepted).toBeLessThanOrEqual(6);
+    const refused = responses.find(({ statusCode }) => statusCode !== 202)!;
+    expect(refused.json()).toEqual({ message: "This demo project is full." });
+  });
+
   it("does not limit real accounts, which share the server with the guests", async () => {
     const user = await signUp(server.app);
     const projects = [await createProject(user, "First"), await createProject(user, "Second")];
-    const tooLargeForGuests = Buffer.alloc(100_001, " "); // Not a report, so 400 means that its size was fine.
+    const tooLargeForGuests = Buffer.alloc(1_000_001, " "); // Not a report, so 400 means that its size was fine.
     expect((await send(server.app, projects[1]!.publicKey, tooLargeForGuests)).statusCode).toBe(400);
     for (let i = 0; i < 31; i++) {
       expect((await send(server.app, projects[0]!.publicKey, makeReport())).statusCode).toBe(202);

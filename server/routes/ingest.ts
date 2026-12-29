@@ -2,7 +2,7 @@ import { promisify } from "node:util";
 import { gzip } from "node:zlib";
 import type { FastifyInstance } from "fastify";
 import type { Config } from "../config.ts";
-import { transaction, type Database } from "../database.ts";
+import { transaction, type Database, type Queryable } from "../database.ts";
 import { groupError } from "../fingerprint.ts";
 import { parseReport, type ParsedReport } from "../parse-report.ts";
 
@@ -13,9 +13,10 @@ export const RECORDINGS_PER_ISSUE = 20;
 export const ISSUES_PER_PROJECT = 1_000;
 const MAX_BODY_BYTES = 2 * 1024 * 1024;
 
-/** For each guest of the public demo. Far more than the shop needs. */
+/** For each guest of the public demo. The shop needs a few kilobytes, a large website may need several hundred. */
 const GUEST_MAX_REPORTS = 30;
-const GUEST_MAX_BODY_BYTES = 100_000;
+const GUEST_MAX_BYTES = 3_000_000;
+const GUEST_MAX_BODY_BYTES = 1_000_000;
 
 export async function ingestRoutes(app: FastifyInstance, { db, config }: { db: Database; config: Config }) {
   // Reports are sent without a JSON content type to avoid a CORS preflight.
@@ -47,34 +48,29 @@ export async function ingestRoutes(app: FastifyInstance, { db, config }: { db: D
         return reply.code(403).send({ message: "This website is not allowed to report to this project." });
       }
 
-      if (project.is_guest && (await countReports(db, project.id)) >= GUEST_MAX_REPORTS) {
-        return reply.code(403).send({ message: "This demo project is full." });
-      }
-
       const body = Buffer.isBuffer(request.body) ? request.body : Buffer.alloc(0);
       if (project.is_guest && body.length > GUEST_MAX_BODY_BYTES) {
         return reply.code(413).send({ message: "This page is too large for the demo." });
       }
       const parsed = await parseReport(body);
-      await store(db, project.id, parsed);
+      await store(db, project.id, parsed, project.is_guest);
       return reply.code(202).send({ id: parsed.report.id });
     },
   );
 }
 
-async function countReports(db: Database, projectId: string): Promise<number> {
-  const { rows } = await db.query<{ total: number }>(
-    "select coalesce(sum(report_count), 0)::int as total from issues where project_id = $1",
-    [projectId],
-  );
-  return rows[0]!.total;
-}
-
-async function store(db: Database, projectId: string, { report, json, error, durationMs }: ParsedReport): Promise<void> {
+async function store(
+  db: Database,
+  projectId: string,
+  { report, json, error, durationMs }: ParsedReport,
+  isGuest: boolean,
+): Promise<void> {
   const { fingerprint, title, culprit } = groupError(error, report.url);
   const recording = await zip(json);
 
   const work = transaction(db, async (client) => {
+    if (isGuest) await checkGuestLimits(client, projectId, recording.length);
+
     // An upsert, because the same new bug often arrives many times at once. It also locks the
     // issue until commit, so the clean-up below cannot race.
     const { rows } = await client.query<{ id: string; reportCount: number }>(
@@ -129,6 +125,24 @@ async function store(db: Database, projectId: string, { report, json, error, dur
     // A retry of a report that did arrive. Nothing to do.
     if (!(failure instanceof DuplicateReport)) throw failure;
   });
+}
+
+/** The lock makes reports of one guest wait for each other. Arriving together, they could all slip in under the limit. */
+async function checkGuestLimits(client: Queryable, projectId: string, bytes: number): Promise<void> {
+  await client.query("select 1 from projects where id = $1 for update", [projectId]);
+  const { rows } = await client.query<{ reports: number; bytes: number }>(
+    `select (select coalesce(sum(report_count), 0)::int from issues where project_id = $1) as reports,
+       (select coalesce(sum(octet_length(recording)), 0)::int
+        from reports join issues on issues.id = issue_id where project_id = $1) as bytes`,
+    [projectId],
+  );
+  const stored = rows[0]!;
+  if (stored.reports >= GUEST_MAX_REPORTS || stored.bytes + bytes > GUEST_MAX_BYTES) throw new ProjectFull();
+}
+
+class ProjectFull extends Error {
+  readonly statusCode = 403;
+  override message = "This demo project is full.";
 }
 
 class DuplicateReport extends Error {}
