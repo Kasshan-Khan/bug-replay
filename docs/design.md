@@ -200,9 +200,14 @@ Waking up also takes time, and a website waits for the recorder before it shows 
 recorder and the files of the dashboard at the edge of its network until the next deployment, and hands them out
 without asking the server.
 
-Vercel also changes how Node.js loads packages: `require()` of an ES module fails there. Two small packages deep in the
-dependencies are ES modules only, so the first deployment crashed on start while every test passed. `overrides` in
-package.json holds them back, and [a test](../tests/server/start.test.ts) starts the server under the same restriction.
+The first deployment did not start, although every test passed. Vercel differs from plain Node.js in two ways:
+
+- `require()` of an ES module fails there. Two small packages deep in the dependencies are ES modules only, so
+  `overrides` in package.json holds them back.
+- It takes the server over when `listen()` is called and starts it only after `main.ts` has finished. Waiting for the
+  server to listen, as is usual, means waiting forever.
+
+[A test](../tests/server/start.test.ts) now starts the server the way Vercel does.
 
 ## Open questions
 

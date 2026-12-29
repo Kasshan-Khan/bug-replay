@@ -25,8 +25,13 @@ if (!config.serverless) {
 }
 
 const app = await buildApp({ db, config, log: config.production });
-await app.listen({ port: config.port, host: config.production ? "0.0.0.0" : "localhost" });
-console.log(`Listening on http://localhost:${config.port}`);
+await app.ready();
+const listening = app.listen({ port: config.port, host: config.production ? "0.0.0.0" : "localhost" });
+// Vercel takes the server over here, but only starts it once this file has finished. Waiting for it would never end.
+if (!config.serverless) {
+  await listening;
+  console.log(`Listening on http://localhost:${config.port}`);
+}
 
 for (const signal of ["SIGINT", "SIGTERM"] as const) {
   process.once(signal, async () => {
