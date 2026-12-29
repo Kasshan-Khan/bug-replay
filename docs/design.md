@@ -196,6 +196,10 @@ See [demo.ts](../server/routes/demo.ts).
 On Vercel, the server is frozen between visits. A database connection that was left open is dead when it wakes
 up, and the next visitor would get an error. There, every connection is closed after one use.
 
+Waking up also takes time, and a website waits for the recorder before it shows anything. So Vercel keeps the
+recorder and the files of the dashboard at the edge of its network until the next deployment, and hands them out
+without asking the server.
+
 ## Open questions
 
 - **Starting late.** A recorder that starts on a large, finished page reads it in one go, which slow phones notice.

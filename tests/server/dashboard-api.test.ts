@@ -122,6 +122,13 @@ it("can close sign-up without locking out those who have an account", async () =
     await closed.close();
   }
 });
+
+it("lets nobody else keep a copy of private answers", async () => {
+  const user = await signUp(server.app);
+  const { headers } = await user.request("GET", "/api/me");
+  expect(headers).toMatchObject({ "cache-control": "no-store", "x-content-type-options": "nosniff" });
+});
+
 it("pages through issues without gaps or repeats, even when a bug happens again in between", async () => {
   const user = await signUp(server.app);
   const project = await createProject(user);

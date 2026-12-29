@@ -33,9 +33,16 @@ const CONTENT_SECURITY_POLICY = [
   "frame-ancestors 'none'",
 ].join("; ");
 
+/** Vercel keeps these files close to visitors until the next deployment. Its server may be asleep and slow to answer. */
+const KEEP_ON_VERCEL = { "vercel-cdn-cache-control": "max-age=31536000" };
+
 export async function buildApp(options: { db: Database; config: Config; log?: boolean }): Promise<FastifyInstance> {
   const { db, config, log = false } = options;
-  const app = Fastify({ logger: log && { level: "info" }, trustProxy: config.trustProxy });
+  const app = Fastify({
+    logger: log && { level: "info" },
+    trustProxy: config.trustProxy,
+    requestTimeout: 60_000, // Slow senders would otherwise hold their connection forever.
+  });
 
   // Only JSON, which a form on another site cannot send (CSRF).
   app.removeContentTypeParser("text/plain");
@@ -46,6 +53,11 @@ export async function buildApp(options: { db: Database; config: Config; log?: bo
     const statusCode = error.statusCode ?? 500;
     if (statusCode >= 500) request.log.error(error);
     return reply.code(statusCode).send({ message: statusCode >= 500 ? "Something went wrong." : error.message });
+  });
+
+  app.addHook("onRequest", async (request, reply) => {
+    reply.header("x-content-type-options", "nosniff");
+    if (request.url.startsWith("/api/")) reply.header("cache-control", "no-store");
   });
 
   await app.register(cookie);
@@ -80,7 +92,7 @@ async function registerFiles(app: FastifyInstance): Promise<void> {
 
   app.get("/bug-replay.js", (_request, reply) =>
     reply
-      .header("cross-origin-resource-policy", "cross-origin")
+      .headers({ "cross-origin-resource-policy": "cross-origin", ...KEEP_ON_VERCEL })
       .sendFile("bug-replay.js", resolve(DIST, "recorder"), { maxAge: "5m" }),
   );
 
@@ -95,6 +107,7 @@ async function registerFiles(app: FastifyInstance): Promise<void> {
       decorateReply: false,
       immutable: true, // The file names contain a hash of the content.
       maxAge: "1y",
+      setHeaders: (reply) => void reply.headers(KEEP_ON_VERCEL),
     });
   }
 
@@ -105,9 +118,11 @@ async function registerFiles(app: FastifyInstance): Promise<void> {
       return reply.code(404).send({ message: "Not found." });
     }
     return reply
-      .header("content-security-policy", CONTENT_SECURITY_POLICY)
-      .header("x-content-type-options", "nosniff")
-      .header("referrer-policy", "same-origin")
+      .headers({
+        "content-security-policy": CONTENT_SECURITY_POLICY,
+        "referrer-policy": "same-origin",
+        ...KEEP_ON_VERCEL,
+      })
       .sendFile("index.html", dashboard, { maxAge: 0 });
   });
 }

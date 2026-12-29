@@ -127,7 +127,6 @@ export async function issueRoutes(app: FastifyInstance, { db }: { db: Database }
       return reply
         .type("application/json; charset=utf-8")
         .header("content-encoding", "gzip")
-        .header("cache-control", "no-store")
         .send(rows[0].recording);
     },
   );
