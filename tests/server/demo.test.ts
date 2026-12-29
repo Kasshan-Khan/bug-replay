@@ -71,6 +71,7 @@ describe("the public demo", () => {
   it("limits what one guest can store", async () => {
     const { project, request } = await newGuest();
     expect((await request("POST", "/api/projects", { name: "Second" })).statusCode).toBe(403);
+    expect((await request("DELETE", `/api/projects/${project.id}`)).statusCode).toBe(403);
     expect((await send(server.app, project.publicKey, Buffer.alloc(1_000_001, " "))).statusCode).toBe(413);
     for (let i = 0; i < 30; i++) {
       const report = makeReport(`Error in ${"abcdefghijklmnopqrstuvwxyz1234"[i]}`);
@@ -80,7 +81,7 @@ describe("the public demo", () => {
   });
 
   it("has room for a few large websites, even when their reports arrive together", async () => {
-    const { project } = await newGuest();
+    const { project, request } = await newGuest();
     const sendLarge = () => {
       const [snapshot, , error] = makeReport().events;
       const text = randomBytes(450_000).toString("hex"); // Compresses to about 500 kB.
@@ -92,7 +93,11 @@ describe("the public demo", () => {
     expect(accepted).toBeGreaterThanOrEqual(4);
     expect(accepted).toBeLessThanOrEqual(6);
     const refused = responses.find(({ statusCode }) => statusCode !== 202)!;
-    expect(refused.json()).toEqual({ message: "This demo project is full." });
+    expect(refused.json()).toEqual({ message: "This demo project is full. Delete an issue to make room." });
+
+    const { issues } = (await request("GET", `/api/projects/${project.id}/issues`)).json();
+    await request("DELETE", `/api/issues/${issues[0].id}`);
+    expect((await sendLarge()).statusCode).toBe(202);
   });
 
   it("does not limit real accounts, which share the server with the guests", async () => {
@@ -103,6 +108,7 @@ describe("the public demo", () => {
     for (let i = 0; i < 31; i++) {
       expect((await send(server.app, projects[0]!.publicKey, makeReport())).statusCode).toBe(202);
     }
+    expect((await user.request("DELETE", `/api/projects/${projects[1]!.id}`)).statusCode).toBe(204);
   });
 
   it("keeps the shop out of the projects of real accounts", async () => {

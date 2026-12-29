@@ -1,5 +1,12 @@
-import { useFetcher, useLoaderData, useSearchParams, type ActionFunctionArgs, type LoaderFunctionArgs } from "react-router";
-import { api, type IssueDetails } from "../api";
+import {
+  redirect,
+  useFetcher,
+  useLoaderData,
+  useSearchParams,
+  type ActionFunctionArgs,
+  type LoaderFunctionArgs,
+} from "react-router";
+import { api, confirmFirst, type IssueDetails } from "../api";
 import { browserName, count, timeAgo } from "../format";
 import { Replay } from "../Replay";
 
@@ -10,6 +17,10 @@ export async function issueLoader({ params }: LoaderFunctionArgs): Promise<Issue
 }
 
 export async function issueAction({ request, params }: ActionFunctionArgs) {
+  if (request.method === "DELETE") {
+    const { projectId } = await api<{ projectId: string }>(`/issues/${params.issueId}`, "DELETE");
+    return redirect(`/projects/${projectId}`);
+  }
   const status = (await request.formData()).get("status");
   return api(`/issues/${params.issueId}`, "PATCH", { status });
 }
@@ -50,6 +61,9 @@ export function IssuePage() {
           <button name="status" value={isOpen ? "resolved" : "open"} disabled={fetcher.state !== "idle"}>
             {isOpen ? "Mark as resolved" : "Reopen"}
           </button>
+        </fetcher.Form>
+        <fetcher.Form method="delete" onSubmit={confirmFirst("Delete this issue and its recordings for good?")}>
+          <button disabled={fetcher.state !== "idle"}>Delete</button>
         </fetcher.Form>
       </header>
       {report && <Replay key={report.id} report={report} />}

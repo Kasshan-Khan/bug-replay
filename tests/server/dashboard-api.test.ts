@@ -83,6 +83,31 @@ it("hides everything from visitors and from other users", async () => {
   expect((await stranger.request("GET", "/api/projects")).json()).toEqual([]);
 });
 
+it("deletes an issue or a project for good, but only for its owner", async () => {
+  const owner = await signUp(server.app);
+  const stranger = await signUp(server.app);
+  const project = await createProject(owner);
+  const [first, second] = [makeReport("First"), makeReport("Second")];
+  for (const report of [first, second]) await send(server.app, project.publicKey, report);
+  const { issueId } = (await owner.request("GET", `/api/reports/${first.id}`)).json();
+  const statusOf = async (user: typeof owner, method: "GET" | "DELETE", url: string) =>
+    (await user.request(method, url)).statusCode;
+  const recordings = async () => (await server.db.query("select id from reports where id = any($1)", [[first.id, second.id]])).rows;
+
+  for (const url of [`/api/issues/${issueId}`, `/api/projects/${project.id}`]) {
+    expect(await statusOf(stranger, "DELETE", url)).toBe(404);
+    expect((await server.app.inject({ method: "DELETE", url })).statusCode).toBe(401);
+  }
+  expect(await recordings()).toHaveLength(2);
+
+  expect((await owner.request("DELETE", `/api/issues/${issueId}`)).json()).toEqual({ projectId: project.id });
+  expect(await statusOf(owner, "GET", `/api/issues/${issueId}`)).toBe(404);
+  expect(await recordings()).toEqual([{ id: second.id }]);
+
+  expect(await statusOf(owner, "DELETE", `/api/projects/${project.id}`)).toBe(204);
+  expect(await recordings()).toEqual([]);
+  expect((await send(server.app, project.publicKey, makeReport())).statusCode).toBe(404);
+});
 it("pages through issues without gaps or repeats, even when a bug happens again in between", async () => {
   const user = await signUp(server.app);
   const project = await createProject(user);

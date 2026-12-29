@@ -1,3 +1,4 @@
+import type { FormEvent } from "react";
 import { redirect } from "react-router";
 
 export interface Project {
@@ -82,6 +83,11 @@ export function signedIn<A extends { request: Request }, T>(load: (args: A) => P
     }
   };
 }
+
+/** For the onSubmit of forms that cannot be undone. */
+export const confirmFirst = (question: string) => (event: FormEvent) => {
+  if (!window.confirm(question)) event.preventDefault();
+};
 
 /** Prevents open redirects through ?next=. */
 export function safeNext(next: string | null): string {

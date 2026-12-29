@@ -1,15 +1,19 @@
 import { useState } from "react";
-import { Form, useActionData, useNavigation, type ActionFunctionArgs } from "react-router";
-import { api, ApiError } from "../api";
+import { Form, redirect, useActionData, useNavigation, type ActionFunctionArgs } from "react-router";
+import { api, ApiError, confirmFirst } from "../api";
 import { ErrorPage } from "./ErrorPage";
-import { useProject } from "./Layout";
+import { useLayoutData, useProject } from "./Layout";
 
 interface Result {
   ok: boolean;
   message: string;
 }
 
-export async function setupAction({ request, params }: ActionFunctionArgs): Promise<Result> {
+export async function setupAction({ request, params }: ActionFunctionArgs): Promise<Result | Response> {
+  if (request.method === "DELETE") {
+    await api(`/projects/${params.projectId}`, "DELETE");
+    return redirect("/");
+  }
   const text = String((await request.formData()).get("origins"));
   const allowedOrigins = text.split(/\s+/).filter(Boolean).map((line) => line.replace(/\/+$/, ""));
   const wrong = allowedOrigins.find((origin) => !/^https?:\/\/[^/\s?#@]+$/i.test(origin));
@@ -25,6 +29,7 @@ export async function setupAction({ request, params }: ActionFunctionArgs): Prom
 
 export function SetupPage() {
   const project = useProject();
+  const isGuest = useLayoutData().email === null;
   const result = useActionData() as Result | undefined;
   const busy = useNavigation().state !== "idle";
   const [copied, setCopied] = useState(false);
@@ -75,6 +80,15 @@ export function SetupPage() {
           <button disabled={busy}>Save</button>
         </Form>
       </section>
+      {!isGuest && (
+        <section>
+          <h2>Delete this project</h2>
+          <p>Its issues and recordings go with it. Websites that still have the script keep working.</p>
+          <Form method="delete" onSubmit={confirmFirst(`Delete ${project.name} and all its recordings for good?`)}>
+            <button disabled={busy}>Delete project</button>
+          </Form>
+        </section>
+      )}
     </main>
   );
 }

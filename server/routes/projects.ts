@@ -68,4 +68,15 @@ export async function projectRoutes(app: FastifyInstance, { db }: { db: Database
       return rows[0] ?? reply.code(404).send({ message: "This project does not exist." });
     },
   );
+
+  // Its issues and recordings go with it.
+  app.delete<{ Params: IdParams }>("/api/projects/:id", { schema: { params: idParams } }, async (request, reply) => {
+    if (request.isGuest) return reply.code(403).send({ message: "The demo needs its project." });
+    const { rowCount } = await db.query("delete from projects where id = $1 and owner_id = $2", [
+      request.params.id,
+      request.userId,
+    ]);
+    if (!rowCount) return reply.code(404).send({ message: "This project does not exist." });
+    return reply.code(204).send();
+  });
 }

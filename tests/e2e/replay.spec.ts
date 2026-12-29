@@ -120,6 +120,27 @@ test("a new user can set up a project, get a bug, resolve it and see it come bac
   website.close();
 });
 
+test("a user can delete an issue and a project, but not by accident", async ({ page }) => {
+  const project = await newProject(page);
+  await breakTheShop(page, project.shop);
+  await onlyRecording(page, project.id);
+  await page.goto(`/projects/${project.id}`);
+  await page.getByRole("link", { name: /Cannot read properties/ }).click();
+
+  page.once("dialog", (dialog) => dialog.dismiss());
+  await page.getByRole("button", { name: "Delete" }).click();
+  expect(await countReports(page, project.id)).toBe(1);
+
+  page.once("dialog", (dialog) => dialog.accept());
+  await page.getByRole("button", { name: "Delete" }).click();
+  await expect(page.getByText("No open issues.")).toBeVisible();
+
+  await page.getByRole("link", { name: "Setup", exact: true }).click();
+  page.once("dialog", (dialog) => dialog.accept());
+  await page.getByRole("button", { name: "Delete project" }).click();
+  await expect(page.getByRole("heading", { name: "New project" })).toBeVisible();
+});
+
 test("a report never contains what the user typed into unapproved fields", async ({ page }) => {
   const project = await newProject(page);
   await breakTheShop(page, project.shop);

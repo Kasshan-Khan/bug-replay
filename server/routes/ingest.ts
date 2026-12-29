@@ -142,7 +142,7 @@ async function checkGuestLimits(client: Queryable, projectId: string, bytes: num
 
 class ProjectFull extends Error {
   readonly statusCode = 403;
-  override message = "This demo project is full.";
+  override message = "This demo project is full. Delete an issue to make room.";
 }
 
 class DuplicateReport extends Error {}

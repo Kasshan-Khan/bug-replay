@@ -47,7 +47,7 @@ Masking happens while recording, so the real values never leave the browser.
 Links, image addresses and error messages are recorded as they are. Block or mask the ones that contain
 personal data.
 
-Recordings are deleted after 90 days.
+Recordings are deleted after 90 days. You can delete an issue or a whole project earlier.
 
 ## Run it in production
 

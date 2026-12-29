@@ -93,6 +93,16 @@ export async function issueRoutes(app: FastifyInstance, { db }: { db: Database }
     },
   );
 
+  app.delete<{ Params: IdParams }>("/api/issues/:id", { schema: { params: idParams } }, async (request, reply) => {
+    const { rows } = await db.query(
+      `delete from issues using projects
+       where issues.id = $1 and projects.id = issues.project_id and projects.owner_id = $2
+       returning issues.project_id as "projectId"`,
+      [request.params.id, request.userId],
+    );
+    return rows[0] ?? reply.code(404).send({ message: "This issue does not exist." });
+  });
+
   app.get<{ Params: IdParams }>("/api/reports/:id", { schema: { params: reportParams } }, async (request, reply) => {
     const { rows } = await db.query(
       `select reports.id, reports.issue_id as "issueId"
