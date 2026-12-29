@@ -157,6 +157,12 @@ test("delivers a report on the next visit when the server could not be reached",
   expect(await countReports(page, project.id)).toBe(1);
 });
 
+test("says in the console why a report was refused", async ({ page }) => {
+  const hint = page.waitForEvent("console", (message) => message.text().startsWith("[bug-replay]"));
+  await breakTheShop(page, `${SHOP}/?key=pk_unknown`);
+  expect((await hint).text()).toBe("[bug-replay] The report was refused: There is no project with this key.");
+});
+
 test("records form values and scrolling that no event has announced yet", async ({ page }) => {
   const project = await newProject(page);
   await page.setViewportSize({ width: 900, height: 400 });

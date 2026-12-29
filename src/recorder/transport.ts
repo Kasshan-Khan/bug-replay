@@ -30,7 +30,11 @@ async function send(endpoint: string, report: Report): Promise<void> {
       window.dispatchEvent(new CustomEvent("bug-replay:sent", { detail: { id: report.id } }));
     } else if (response.status === 429 || response.status >= 500) {
       keep(json);
-    } // Any other answer means the server will never accept this report.
+    } else {
+      // The server will never accept this report. Without a hint, a wrong key would go unnoticed.
+      const answer = (await response.json().catch(() => null)) as { message?: string } | null;
+      console.warn(`[bug-replay] The report was refused: ${answer?.message ?? response.status}`);
+    }
   } catch {
     keep(json); // No connection.
   }
